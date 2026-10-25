@@ -1,0 +1,25 @@
+# Part of Odoo. See LICENSE file for full copyright and licensing details.
+
+{
+    'name': 'Multi Channel Base',
+    'version': '19.0.1.5.0',
+    'category': 'Sales/Sales',
+    'summary': 'Odoo master for external ecom channels (order push + stock pull)',
+    'description': """
+Central ERP hub: external shops (WibuStore, OnlineMarket, Airline)
+push orders in, pull stock out. Odoo owns product/stock/accounting.
+    """,
+    'depends': ['sale_management', 'stock', 'account'],
+    'data': [
+        'security/ir.model.access.csv',
+        'security/channel_rules.xml',
+        'data/channel_cron.xml',
+        'views/sale_channel_views.xml',
+        'views/channel_ops_views.xml',
+        'wizard/channel_map_import_views.xml',
+    ],
+    'installable': True,
+    'application': False,
+    'author': 'Custom',
+    'license': 'LGPL-3',
+}

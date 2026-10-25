@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="ir_cron_missing_map_alert" model="ir.cron">
+        <field name="name">Channel: missing SKU map alerts</field>
+        <field name="model_id" ref="model_channel_sync_alert"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_missing_map_alerts()</field>
+        <field name="interval_number">30</field>
+        <field name="interval_type">minutes</field>
+        <field name="active">True</field>
+    </record>
+    <record id="ir_cron_process_sync_jobs" model="ir.cron">
+        <field name="name">Channel: process sync jobs</field>
+        <field name="model_id" ref="model_channel_sync_job"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_process_jobs(commit=True)</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">minutes</field>
+        <field name="active">True</field>
+    </record>
+    <record id="ir_cron_audit_retention" model="ir.cron">
+        <field name="name">Channel: audit retention</field>
+        <field name="model_id" ref="model_channel_api_audit"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_retention()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="active">True</field>
+    </record>
+</odoo>

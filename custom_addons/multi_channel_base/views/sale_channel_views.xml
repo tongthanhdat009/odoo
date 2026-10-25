@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_sale_channel_tree" model="ir.ui.view">
+        <field name="name">sale.channel.tree</field>
+        <field name="model">sale.channel</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="code"/>
+                <field name="name"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_sale_channel_form" model="ir.ui.view">
+        <field name="name">sale.channel.form</field>
+        <field name="model">sale.channel</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <group>
+                        <field name="code"/>
+                        <field name="name"/>
+                        <field name="api_key" readonly="1"/>
+                        <field name="active"/>
+                    </group>
+                    <button name="action_regenerate_key" string="Regenerate Key" type="object"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_sale_channel" model="ir.actions.act_window">
+        <field name="name">Sales Channels</field>
+        <field name="res_model">sale.channel</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <menuitem id="menu_sale_channel" name="Channels" parent="sale.sale_menu_root" action="action_sale_channel" sequence="100"/>
+</odoo>

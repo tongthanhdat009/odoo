@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_channel_map_import_form" model="ir.ui.view">
+        <field name="name">channel.map.import.form</field>
+        <field name="model">channel.map.import</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <group>
+                        <field name="channel_id"/>
+                        <field name="csv_file" filename="filename"/>
+                        <field name="filename" invisible="1"/>
+                    </group>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_preview" string="Preview" type="object" class="oe_highlight"/>
+                        <button name="action_confirm" string="Confirm Import" type="object"/>
+                    </div>
+                    <field name="line_ids" nolabel="1">
+                        <list>
+                            <field name="row_no"/>
+                            <field name="external_sku"/>
+                            <field name="default_code"/>
+                            <field name="status"/>
+                            <field name="message"/>
+                        </list>
+                    </field>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_channel_map_import" model="ir.actions.act_window">
+        <field name="name">Import SKU Map</field>
+        <field name="res_model">channel.map.import</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+    <menuitem id="menu_channel_map_import" name="Import SKU Map"
+        parent="sale.sale_menu_root" action="action_channel_map_import" sequence="101"/>
+</odoo>

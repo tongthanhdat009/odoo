@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Channels are company-scoped: users only see their own companies' channels. -->
+    <record id="rule_sale_channel_company" model="ir.rule">
+        <field name="name">Channel: own companies</field>
+        <field name="model_id" ref="model_sale_channel"/>
+        <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+    </record>
+</odoo>

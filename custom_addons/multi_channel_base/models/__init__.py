@@ -1,0 +1,12 @@
+# Part of Odoo. See LICENSE file for full copyright and licensing details.
+
+# ruff: noqa: I001 - import order is load order: base models first,
+# extensions (_inherit) after, otherwise the registry cannot resolve parents.
+from . import sale_channel
+from . import sale_order_channel
+from . import channel_audit
+from . import channel_alert
+from . import channel_webhook
+from . import channel_job
+from . import channel_ai
+from . import channel_trace

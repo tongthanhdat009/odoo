@@ -1,0 +1,11 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_sale_channel_user,sale.channel user,multi_channel_base.model_sale_channel,base.group_user,1,1,1,0
+access_channel_product_map_user,channel.product.map user,multi_channel_base.model_channel_product_map,base.group_user,1,1,1,1
+access_channel_order_log_user,channel.order.log user,multi_channel_base.model_channel_order_log,base.group_user,1,1,1,0
+access_channel_api_audit_user,channel.api.audit user,multi_channel_base.model_channel_api_audit,base.group_user,1,0,0,0
+access_channel_sync_alert_user,channel.sync.alert user,multi_channel_base.model_channel_sync_alert,base.group_user,1,1,1,0
+access_channel_map_import_user,channel.map.import user,multi_channel_base.model_channel_map_import,base.group_user,1,1,1,1
+access_channel_map_import_line_user,channel.map.import.line user,multi_channel_base.model_channel_map_import_line,base.group_user,1,1,1,1
+access_channel_sync_job_user,channel.sync.job user,multi_channel_base.model_channel_sync_job,base.group_user,1,1,1,0
+access_channel_ai_suggestion_user,channel.ai.suggestion user,multi_channel_base.model_channel_ai_suggestion,base.group_user,1,1,1,0
+access_channel_agent_trace_user,channel.agent.trace user,multi_channel_base.model_channel_agent_trace,base.group_user,1,1,0,0

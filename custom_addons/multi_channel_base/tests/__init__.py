@@ -1,0 +1,10 @@
+# Part of Odoo. See LICENSE file for full copyright and licensing details.
+
+from . import (
+    test_channel_api_p0,
+    test_channel_api_p1,
+    test_channel_api_p2,
+    test_channel_api_p3,
+    test_channel_api_p4,
+    test_order_push,
+)

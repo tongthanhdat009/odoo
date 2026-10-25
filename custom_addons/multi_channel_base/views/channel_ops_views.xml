@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_channel_sync_job_list" model="ir.ui.view">
+        <field name="name">channel.sync.job.list</field>
+        <field name="model">channel.sync.job</field>
+        <field name="arch" type="xml">
+            <list default_order="id desc">
+                <field name="name"/>
+                <field name="channel_id"/>
+                <field name="operation"/>
+                <field name="state" widget="badge"/>
+                <field name="attempts"/>
+                <field name="next_run"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_channel_sync_job_graph" model="ir.ui.view">
+        <field name="name">channel.sync.job.graph</field>
+        <field name="model">channel.sync.job</field>
+        <field name="arch" type="xml">
+            <graph>
+                <field name="state"/>
+            </graph>
+        </field>
+    </record>
+    <record id="view_channel_sync_job_form" model="ir.ui.view">
+        <field name="name">channel.sync.job.form</field>
+        <field name="model">channel.sync.job</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_requeue" string="Requeue" type="object"
+                        invisible="state not in ('dead', 'error')"/>
+                </header>
+                <sheet>
+                    <group>
+                        <field name="channel_id"/>
+                        <field name="operation"/>
+                        <field name="external_id"/>
+                        <field name="state"/>
+                        <field name="attempts"/>
+                        <field name="max_attempts"/>
+                        <field name="next_run"/>
+                        <field name="sale_order_id"/>
+                    </group>
+                    <group>
+                        <field name="error"/>
+                        <field name="result"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="view_channel_order_log_list" model="ir.ui.view">
+        <field name="name">channel.order.log.list</field>
+        <field name="model">channel.order.log</field>
+        <field name="arch" type="xml">
+            <list default_order="create_date desc">
+                <field name="channel_id"/>
+                <field name="external_id"/>
+                <field name="state" widget="badge"/>
+                <field name="sale_order_id"/>
+                <field name="create_date"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_channel_sync_alert_list" model="ir.ui.view">
+        <field name="name">channel.sync.alert.list</field>
+        <field name="model">channel.sync.alert</field>
+        <field name="arch" type="xml">
+            <list default_order="create_date desc" editable="top">
+                <field name="channel_id"/>
+                <field name="kind"/>
+                <field name="ref"/>
+                <field name="state" widget="badge"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_channel_api_audit_list" model="ir.ui.view">
+        <field name="name">channel.api.audit.list</field>
+        <field name="model">channel.api.audit</field>
+        <field name="arch" type="xml">
+            <list default_order="create_date desc">
+                <field name="create_date"/>
+                <field name="channel_code"/>
+                <field name="operation"/>
+                <field name="ref"/>
+                <field name="state" widget="badge"/>
+                <field name="error_code"/>
+                <field name="latency_ms"/>
+            </list>
+        </field>
+    </record>
+    <record id="action_channel_sync_job" model="ir.actions.act_window">
+        <field name="name">Sync Jobs</field>
+        <field name="res_model">channel.sync.job</field>
+        <field name="view_mode">list,graph,form</field>
+    </record>
+    <record id="action_channel_order_log" model="ir.actions.act_window">
+        <field name="name">Push Logs</field>
+        <field name="res_model">channel.order.log</field>
+        <field name="view_mode">list</field>
+    </record>
+    <record id="action_channel_sync_alert" model="ir.actions.act_window">
+        <field name="name">Sync Alerts</field>
+        <field name="res_model">channel.sync.alert</field>
+        <field name="view_mode">list</field>
+    </record>
+    <record id="action_channel_api_audit" model="ir.actions.act_window">
+        <field name="name">API Audit</field>
+        <field name="res_model">channel.api.audit</field>
+        <field name="view_mode">list</field>
+    </record>
+    <menuitem id="menu_channel_ops" name="Channel Ops" parent="sale.sale_menu_root" sequence="102"/>
+    <menuitem id="menu_channel_ops_jobs" name="Sync Jobs" parent="menu_channel_ops" action="action_channel_sync_job"/>
+    <menuitem id="menu_channel_ops_logs" name="Push Logs" parent="menu_channel_ops" action="action_channel_order_log"/>
+    <menuitem id="menu_channel_ops_alerts" name="Sync Alerts" parent="menu_channel_ops" action="action_channel_sync_alert"/>
+    <menuitem id="menu_channel_ops_audit" name="API Audit" parent="menu_channel_ops" action="action_channel_api_audit"/>
+</odoo>
