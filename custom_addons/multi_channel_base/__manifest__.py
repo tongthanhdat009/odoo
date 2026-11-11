@@ -2,20 +2,22 @@
 
 {
     'name': 'Multi Channel Base',
-    'version': '19.0.1.5.0',
+    'version': '19.0.1.8.0',
     'category': 'Sales/Sales',
     'summary': 'Odoo master for external ecom channels (order push + stock pull)',
     'description': """
 Central ERP hub: external shops (WibuStore, OnlineMarket, Airline)
 push orders in, pull stock out. Odoo owns product/stock/accounting.
     """,
-    'depends': ['sale_management', 'stock', 'account'],
+    'depends': ['sale_management', 'sale_stock', 'stock', 'account', 'mail_bot'],
     'data': [
         'security/ir.model.access.csv',
         'security/channel_rules.xml',
+        'data/channel_seed.xml',
         'data/channel_cron.xml',
         'views/sale_channel_views.xml',
         'views/channel_ops_views.xml',
+        'views/discuss_bot_views.xml',
         'wizard/channel_map_import_views.xml',
     ],
     'installable': True,

@@ -18,6 +18,11 @@ No direct ORM/SQL/accounting access from here — ever.
 | `tests/test_live_llm.py` | Live provider check, skipped unless `LIVE_LLM=1` |
 | `.venv/` | Local venv (uv); recreate with `uv venv .venv && uv pip install -r requirements.txt` |
 
+## Subdirectories
+| Directory | Purpose |
+|-----------|---------|
+| `tests/` | Offline unit + eval suites, live-LLM check (see `tests/AGENTS.md`) |
+
 ## For AI Agents
 
 ### Working In This Directory

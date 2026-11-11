@@ -27,6 +27,18 @@ Contract: `SYNC_CONTRACT.md`. No core patches — pure `_inherit` + new models.
 | `migrations/19.0.1.1.0/` | Backfill `payment_method` from legacy `note='payment=<code>'` |
 | `tests/test_channel_api_p{0..4}.py` | 54 tests: services, HTTP, concurrency, lifecycle, scopes, AI |
 
+## Subdirectories
+| Directory | Purpose |
+|-----------|---------|
+| `controllers/` | HTTP boundary + `service_*` functions (see `controllers/AGENTS.md`) |
+| `models/` | All persistent models (see `models/AGENTS.md`) |
+| `tests/` | 54-test suite (see `tests/AGENTS.md`) |
+| `security/` | ACLs + company record rule (see `security/AGENTS.md`) |
+| `views/` | Channel form + Ops dashboard (see `views/AGENTS.md`) |
+| `data/` | Cron data (see `data/AGENTS.md`) |
+| `wizard/` | CSV map import (see `wizard/AGENTS.md`) |
+| `migrations/` | Upgrade-path scripts (see `migrations/AGENTS.md`) |
+
 ## For AI Agents
 
 ### Working In This Directory

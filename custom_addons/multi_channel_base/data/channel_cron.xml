@@ -27,4 +27,22 @@
         <field name="interval_type">days</field>
         <field name="active">True</field>
     </record>
+    <record id="ir_cron_webhook_deliver" model="ir.cron">
+        <field name="name">Channel: deliver webhook outbox</field>
+        <field name="model_id" ref="model_channel_webhook_event"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_deliver()</field>
+        <field name="interval_number">5</field>
+        <field name="interval_type">minutes</field>
+        <field name="active">True</field>
+    </record>
+    <record id="ir_cron_reconcile_match" model="ir.cron">
+        <field name="name">Channel: auto-match reconciliation</field>
+        <field name="model_id" ref="model_channel_payment_reconcile"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_auto_match()</field>
+        <field name="interval_number">15</field>
+        <field name="interval_type">minutes</field>
+        <field name="active">True</field>
+    </record>
 </odoo>

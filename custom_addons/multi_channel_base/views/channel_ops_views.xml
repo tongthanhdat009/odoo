@@ -91,10 +91,96 @@
             </list>
         </field>
     </record>
+    <record id="view_channel_payment_reconcile_list" model="ir.ui.view">
+        <field name="name">channel.payment.reconcile.list</field>
+        <field name="model">channel.payment.reconcile</field>
+        <field name="arch" type="xml">
+            <list default_order="create_date desc">
+                <field name="channel_id"/>
+                <field name="transaction_ref"/>
+                <field name="invoice_id"/>
+                <field name="amount"/>
+                <field name="currency_id"/>
+                <field name="state" widget="badge"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_channel_payment_reconcile_form" model="ir.ui.view">
+        <field name="name">channel.payment.reconcile.form</field>
+        <field name="model">channel.payment.reconcile</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_confirm" string="Confirm" type="object"
+                        invisible="state == 'confirmed'"/>
+                    <button name="action_reset" string="Reset to Pending" type="object"
+                        invisible="state == 'pending'"/>
+                </header>
+                <sheet>
+                    <group>
+                        <field name="channel_id"/>
+                        <field name="transaction_ref"/>
+                        <field name="invoice_id"/>
+                        <field name="amount"/>
+                        <field name="currency_id"/>
+                        <field name="state"/>
+                        <field name="note"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="view_channel_webhook_event_list" model="ir.ui.view">
+        <field name="name">channel.webhook.event.list</field>
+        <field name="model">channel.webhook.event</field>
+        <field name="arch" type="xml">
+            <list default_order="create_date desc">
+                <field name="channel_id"/>
+                <field name="event"/>
+                <field name="ref"/>
+                <field name="state" widget="badge"/>
+                <field name="attempts"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_channel_api_audit_graph" model="ir.ui.view">
+        <field name="name">channel.api.audit.graph</field>
+        <field name="model">channel.api.audit</field>
+        <field name="arch" type="xml">
+            <graph>
+                <field name="operation"/>
+            </graph>
+        </field>
+    </record>
+    <record id="view_channel_job_dead_search" model="ir.ui.view">
+        <field name="name">channel.sync.job.search.dead</field>
+        <field name="model">channel.sync.job</field>
+        <field name="arch" type="xml">
+            <search>
+                <filter name="dead" string="Dead letter" domain="[('state', '=', 'dead')]"/>
+                <filter name="error" string="Errors" domain="[('state', '=', 'error')]"/>
+                <filter name="pending" string="Pending" domain="[('state', '=', 'pending')]"/>
+                <field name="channel_id"/>
+                <field name="operation"/>
+                <field name="state"/>
+            </search>
+        </field>
+    </record>
     <record id="action_channel_sync_job" model="ir.actions.act_window">
         <field name="name">Sync Jobs</field>
         <field name="res_model">channel.sync.job</field>
         <field name="view_mode">list,graph,form</field>
+        <field name="search_view_id" ref="view_channel_job_dead_search"/>
+    </record>
+    <record id="action_channel_payment_reconcile" model="ir.actions.act_window">
+        <field name="name">Payment Reconciliation</field>
+        <field name="res_model">channel.payment.reconcile</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <record id="action_channel_webhook_event" model="ir.actions.act_window">
+        <field name="name">Webhook Outbox</field>
+        <field name="res_model">channel.webhook.event</field>
+        <field name="view_mode">list,form</field>
     </record>
     <record id="action_channel_order_log" model="ir.actions.act_window">
         <field name="name">Push Logs</field>
@@ -116,4 +202,6 @@
     <menuitem id="menu_channel_ops_logs" name="Push Logs" parent="menu_channel_ops" action="action_channel_order_log"/>
     <menuitem id="menu_channel_ops_alerts" name="Sync Alerts" parent="menu_channel_ops" action="action_channel_sync_alert"/>
     <menuitem id="menu_channel_ops_audit" name="API Audit" parent="menu_channel_ops" action="action_channel_api_audit"/>
+    <menuitem id="menu_channel_ops_reconcile" name="Reconciliation" parent="menu_channel_ops" action="action_channel_payment_reconcile"/>
+    <menuitem id="menu_channel_ops_events" name="Webhook Outbox" parent="menu_channel_ops" action="action_channel_webhook_event"/>
 </odoo>

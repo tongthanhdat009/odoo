@@ -1,4 +1,5 @@
 """LLM client: OpenAI-compatible chat completions + offline fake for tests."""
+import json
 import os
 
 import httpx
@@ -58,6 +59,45 @@ class LLMClient:
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise LLMError('llm bad schema: %s' % exc)
 
+    def chat_stream(self, messages, tools=None, max_tokens=512):
+        payload = {'model': self.model, 'messages': messages, 'max_tokens': max_tokens,
+                   'stream': True}
+        if tools:
+            payload['tools'] = tools
+        try:
+            with httpx.stream(
+                    'POST', self.base_url + '/chat/completions', json=payload,
+                    headers={'Authorization': 'Bearer %s' % self.api_key},
+                    timeout=self.timeout) as resp:
+                if resp.status_code != 200:
+                    try:
+                        body = resp.read().decode('utf-8', 'replace')
+                    except Exception:
+                        body = ''
+                    raise LLMError('llm http %d: %s' % (resp.status_code, body[:300]))
+                for line in resp.iter_lines():
+                    text = line.strip() if isinstance(line, str) else line.decode(
+                        'utf-8', 'replace').strip()
+                    if not text.startswith('data:'):
+                        continue
+                    chunk = text[5:].strip()
+                    if chunk == '[DONE]':
+                        break
+                    try:
+                        data = json.loads(chunk)
+                    except ValueError:
+                        continue
+                    try:
+                        content = data['choices'][0]['delta'].get('content')
+                    except (KeyError, IndexError, TypeError, AttributeError):
+                        continue
+                    if content:
+                        yield content
+        except LLMError:
+            raise
+        except httpx.HTTPError as exc:
+            raise LLMError('llm unreachable: %s' % exc)
+
 
 class FakeLLM:
     """Scripted stand-in: each chat() pops the next scripted turn.
@@ -69,6 +109,7 @@ class FakeLLM:
     def __init__(self, script):
         self.script = list(script)
         self.calls = 0
+        self._stream_pos = 0
 
     def chat(self, messages, tools=None, max_tokens=512):
         self.calls += 1
@@ -90,3 +131,44 @@ class FakeLLM:
                     'content': turn.get('content', '')}
         return {'role': 'assistant', 'content': '',
                 'tool_calls': [{'name': turn['tool'], 'arguments': turn.get('args', {})}]}
+
+    def chat_stream(self, messages, tools=None, max_tokens=512):
+        import json as _json
+        pos = getattr(self, '_stream_pos', 0)
+        turn = None
+        idx = None
+        for i in range(pos, len(self.script)):
+            cand = self.script[i]
+            if not isinstance(cand, dict):
+                continue
+            if 'final' in cand or 'tool' in cand or 'content' in cand:
+                turn = cand
+                idx = i
+                break
+            if 'raise' in cand:
+                self._stream_pos = i + 1
+                raise LLMError(cand['raise'])
+            # 'raw' / 'sleep' / unknown: skip for streaming, keep index moving
+            continue
+        if turn is None:
+            self._stream_pos = len(self.script)
+            yield 'done (script exhausted)'
+            return
+        self._stream_pos = idx + 1
+        if 'final' in turn:
+            content = turn['final']
+        elif 'tool' in turn:
+            content = _json.dumps({'tool': turn['tool'],
+                                   'arguments': turn.get('args', {})})
+        else:
+            content = turn.get('content', '')
+        if not isinstance(content, str):
+            content = str(content)
+        if not content:
+            return
+        if len(content) <= 1:
+            yield content
+            return
+        mid = len(content) // 2
+        yield content[:mid]
+        yield content[mid:]

@@ -1,7 +1,10 @@
 """Offline unit tests for llm.py and odoo_client.py (no network)."""
+import json
+
 import httpx
 import pytest
 
+from ai_gateway.agent import Agent
 from ai_gateway.llm import FakeLLM, LLMClient, LLMError
 from ai_gateway.odoo_client import OdooAPIError, OdooChannelClient
 
@@ -74,3 +77,52 @@ def test_fake_llm_script():
     r1 = fake.chat([])
     assert r1['tool_calls'][0]['name'] == 'stock.get'
     assert fake.chat([])['content'] == 'done'
+
+
+def test_fake_llm_chat_stream_chunks():
+    fake = FakeLLM([{'final': 'hello world'}])
+    chunks = list(fake.chat_stream([]))
+    assert len(chunks) == 2
+    assert ''.join(chunks) == 'hello world'
+
+
+def test_fake_llm_chat_stream_tool_json():
+    fake = FakeLLM([{'tool': 'catalog.search', 'args': {'q': 'x'}}])
+    chunks = list(fake.chat_stream([]))
+    assert ''.join(chunks) == json.dumps({'tool': 'catalog.search',
+                                          'arguments': {'q': 'x'}})
+
+
+def test_fake_llm_chat_stream_exhausted():
+    chunks = list(FakeLLM([]).chat_stream([]))
+    assert ''.join(chunks) == 'done (script exhausted)'
+
+
+class _StubOdoo:
+    channel_code = 'wibu'
+
+    def __init__(self):
+        self.calls = []
+
+    def catalog_search(self, q, limit=10):
+        self.calls.append(('catalog.search', q))
+        return {'items': []}
+
+
+def test_agent_run_stream_tool_then_done():
+    script = [{'tool': 'catalog.search', 'args': {'q': 'x'}},
+              {'final': 'ok'}]
+    stub = _StubOdoo()
+    agent = Agent(FakeLLM(script), stub, trace_sink=lambda rec: None,
+                  budget_seconds=5)
+    events = list(agent.run_stream('find x'))
+    types = [e['type'] for e in events]
+    assert types[0] == 'token'
+    assert 'tool' in types and 'result' in types and types[-1] == 'done'
+    assert types.index('tool') < types.index('result') < len(types) - 1
+    assert events[-1]['answer'] == 'ok'
+    assert stub.calls == [('catalog.search', 'x')]
+    for e in events:
+        assert 'correlation_id' in e
+    tool_ev = next(e for e in events if e['type'] == 'tool')
+    assert tool_ev['name'] == 'catalog.search'

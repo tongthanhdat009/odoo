@@ -10,3 +10,6 @@ from . import channel_webhook
 from . import channel_job
 from . import channel_ai
 from . import channel_trace
+from . import channel_reconcile
+from . import channel_discuss_bot
+from . import mail_bot

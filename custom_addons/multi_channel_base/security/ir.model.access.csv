@@ -9,3 +9,5 @@ access_channel_map_import_line_user,channel.map.import.line user,multi_channel_b
 access_channel_sync_job_user,channel.sync.job user,multi_channel_base.model_channel_sync_job,base.group_user,1,1,1,0
 access_channel_ai_suggestion_user,channel.ai.suggestion user,multi_channel_base.model_channel_ai_suggestion,base.group_user,1,1,1,0
 access_channel_agent_trace_user,channel.agent.trace user,multi_channel_base.model_channel_agent_trace,base.group_user,1,1,0,0
+access_channel_payment_reconcile_user,channel.payment.reconcile user,multi_channel_base.model_channel_payment_reconcile,base.group_user,1,1,1,0
+access_channel_webhook_event_user,channel.webhook.event user,multi_channel_base.model_channel_webhook_event,base.group_user,1,1,1,0

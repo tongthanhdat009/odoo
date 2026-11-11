@@ -11,6 +11,7 @@ from odoo.addons.multi_channel_base.controllers.channel_api import (
 )
 from odoo.addons.multi_channel_base.models.channel_webhook import (
     sign_webhook,
+    verify_shop_webhook,
     verify_webhook,
 )
 
@@ -247,3 +248,19 @@ class ChannelP1Case(TransactionCase):
         old = ch.webhook_secret
         ch.action_regenerate_webhook_secret()
         self.assertNotEqual(old, ch.webhook_secret)
+
+    def test_shop_webhook_compat(self):
+        import hashlib
+        import hmac
+        secret = 's3cret'
+        body = b'{"sku":"X","qty":3}'
+        raw = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+        self.assertTrue(verify_shop_webhook(secret, body, raw))
+        self.assertFalse(verify_shop_webhook(secret, b'other', raw))
+        self.assertFalse(verify_shop_webhook('other', body, raw))
+        ts = '1700000000'
+        sig = sign_webhook(secret, body, ts)
+        self.assertTrue(verify_shop_webhook(secret, body, sig, timestamp=ts,
+                                            now=1700000100))
+        self.assertFalse(verify_shop_webhook(secret, body, sig, timestamp=ts,
+                                             now=1700000000 + 10000))

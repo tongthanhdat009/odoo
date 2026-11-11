@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_discuss_channel_form_ai" model="ir.ui.view">
+        <field name="name">discuss.channel.form.ai</field>
+        <field name="model">discuss.channel</field>
+        <field name="inherit_id" ref="mail.discuss_channel_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='members']" position="after">
+                <page string="AI Agent" name="ai_agent">
+                    <group class="o_label_nowrap">
+                        <field name="ai_agent_enabled"/>
+                        <field name="ai_sale_channel_id"
+                            invisible="not ai_agent_enabled"/>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

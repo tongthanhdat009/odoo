@@ -25,6 +25,8 @@ class ChannelApiAudit(models.Model):
          ('catalog', 'Catalog'), ('order_read', 'Order Read'),
          ('order_cancel', 'Order Cancel'), ('confirm', 'Confirm'),
          ('invoice', 'Invoice'), ('payment', 'Payment'),
+         ('refund', 'Refund'), ('return', 'Return'),
+         ('reconcile', 'Reconcile'), ('webhook', 'Webhook'),
          ('requeue', 'Requeue')],
         required=True, index=True)
     ref = fields.Char(help='external_id or SKU, never PII.')

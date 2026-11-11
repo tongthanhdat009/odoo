@@ -6,5 +6,7 @@ from . import (
     test_channel_api_p2,
     test_channel_api_p3,
     test_channel_api_p4,
+    test_channel_api_p5,
     test_order_push,
+    test_discuss_bot,
 )

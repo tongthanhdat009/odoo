@@ -1,0 +1,28 @@
+# Vietnamese translation for multi_channel_base.
+msgid ""
+msgstr ""
+"Project-Id-Version: multi_channel_base 19.0.1.6.0\n"
+"Language: vi_VN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "External Sales Channel"
+msgstr "Kênh bán hàng"
+
+msgid "Channel sync job"
+msgstr "Tác vụ đồng bộ kênh"
+
+msgid "Channel payment reconciliation"
+msgstr "Đối soát thanh toán kênh"
+
+msgid "Channel webhook outbox"
+msgstr "Hộp thư webhook kênh"
+
+msgid "Only dead or failed jobs can be requeued."
+msgstr "Chỉ tác vụ chết hoặc lỗi mới được xếp lại hàng đợi."
+
+msgid "Only posted invoices can be refunded"
+msgstr "Chỉ hoá đơn đã chốt mới được hoàn."
+
+msgid "Order needs approval before confirm."
+msgstr "Đơn cần duyệt trước khi xác nhận."

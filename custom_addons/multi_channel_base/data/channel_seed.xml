@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Companies/channels ensured in migrations/19.0.1.6.0 (find-or-create\n         by name/code). No XML creates here: avoids res_company_name_uniq\n         and sale_channel_code_uniq on -u / reruns. -->
+    <data noupdate="1"/>
+</odoo>

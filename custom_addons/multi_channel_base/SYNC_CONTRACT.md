@@ -76,8 +76,13 @@ Shop cache + cron 5p. Odoo down → fail-open, giữ bán, retry sau.
 ## 4. Order lifecycle + jobs
 
 `GET /api/v1/channel/order/<ext>?channel_code=..` → `stage`:
-`draft → confirmed → delivered → invoiced → paid` (suy ra từ
+`cancel | draft → confirmed → delivered → invoiced → paid` (suy ra từ
 `state`/`delivery_status`/`invoice_status`/`payment_state`, không lưu riêng).
+Mapping đúng code (`sale_order_channel.py:_channel_lifecycle`):
+`state='cancel'` → `cancel`; `state in ('draft','sent')` → `draft`
+(`sent` vẫn là draft); đã confirm mà `delivery_status != 'full'` → `confirmed`
+(giao một phần vẫn `confirmed`, chỉ `full` mới `delivered`); `paid` = TẤT CẢ
+`out_invoice` đều `payment_state='paid'` (một invoice chưa paid → vẫn `invoiced`).
 `POST /api/v1/channel/order/<ext>/cancel` — chỉ khi còn draft/sent;
 sau đó phải đi refund/approval, không xóa chứng từ đã post.
 `POST /api/v1/channel/order/<ext>/confirm|invoice` (+`{"post": bool}`),
@@ -109,3 +114,24 @@ chuẩn). `payment_method` không bao giờ đánh dấu đã trả tiền.
   đơn trên ngưỡng `agent_approve_over` cần approval suggestion.
 - Mọi response có `request_id` + header `X-Request-Id`; audit giữ 90 ngày
   (`channel.audit_retention_days`).
+
+## 6. P5: refund / return / đối soát thường / webhook 2 chiều
+
+- `POST /api/v1/channel/order/<ext>/refund` (`invoice?, reason?, post?`):
+  tạo credit note từ hoá đơn đã post (`_reverse_moves`), idempotent theo
+  `(channel, create_refund, ext)`; đã có refund → `200 duplicate`.
+- `POST /api/v1/channel/order/<ext>/return` (`lines?`): trả hàng qua
+  `stock.return.picking` — chỉ picking `done`; chưa giao → `error` retry
+  sau khi giao. Đã có return → `duplicate`.
+- Invoice policy chặt: line `invoice_policy='delivery'` cần
+  `delivery_status='full'`; `force=True` là ngoại lệ nhân công duyệt.
+- `POST /api/v1/channel/reconcile` (`transaction_ref, amount, invoice?, note?`):
+  đối soát thường (kiểm đếm tiền mặt/chuyển khoản tay). Không VNPay/bank
+  tự động — chỉ `matched → confirmed` tay khi `amount == invoice_total`
+  cùng company. Cron 15p auto-match.
+- `POST /api/v1/channel/events` (`event: stock.update|catalog.update|order.status`):
+  outbox Odoo → shop, ký `HMAC(timestamp.body)` header
+  `X-Channel-Timestamp/Signature`; chưa set `webhook_url` → shop poll.
+  Cron 5p gửi, rule company-scoped cho job/audit/alert/log/reconcile/event.
+- Seed: 3 companies + 3 channels VND (`data/channel_seed.xml`);
+  `journal_id` bank/cash theo company, migration `19.0.1.6.0` backfill.

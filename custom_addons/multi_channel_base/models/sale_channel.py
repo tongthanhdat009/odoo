@@ -19,6 +19,13 @@ class SaleChannel(models.Model):
     company_id = fields.Many2one(
         comodel_name='res.company', required=True,
         default=lambda self: self.env.company)
+    currency_id = fields.Many2one(
+        comodel_name='res.currency', related='company_id.currency_id',
+        readonly=True, store=True)
+    journal_id = fields.Many2one(
+        comodel_name='account.journal',
+        domain="[('type', 'in', ('bank', 'cash')), ('company_id', '=', company_id)]",
+        help='Default bank/cash journal for ordinary reconciliation (no VNPay/bank auto).')
     rate_limit = fields.Integer(
         default=120, help='Max API calls per rate window. 0 means unlimited.')
     rate_window = fields.Integer(
@@ -44,6 +51,30 @@ class SaleChannel(models.Model):
     def action_regenerate_key(self):
         for rec in self:
             rec.api_key = secrets.token_hex(16)
+
+    def _channel_default_journal(self):
+        """Company-scoped bank/cash journal for ordinary reconciliation.
+        Never auto-creates VNPay/bank online journals."""
+        self.ensure_one()
+        if self.journal_id and self.journal_id.company_id == self.company_id \
+                and self.journal_id.type in ('bank', 'cash'):
+            return self.journal_id
+        journal = self.env['account.journal'].sudo().search([
+            ('type', 'in', ('bank', 'cash')),
+            ('company_id', '=', self.company_id.id),
+        ], limit=1)
+        return journal
+
+    @api.constrains('journal_id', 'company_id')
+    def _check_journal_company(self):
+        for rec in self:
+            if rec.journal_id and rec.journal_id.company_id != rec.company_id:
+                raise ValidationError(
+                    _('Journal %s must belong to channel company %s.')
+                    % (rec.journal_id.name, rec.company_id.name))
+            if rec.journal_id and rec.journal_id.type not in ('bank', 'cash'):
+                raise ValidationError(
+                    _('Channel journal must be bank or cash (ordinary reconciliation only).'))
 
 
 class ChannelProductMap(models.Model):

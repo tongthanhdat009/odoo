@@ -1,7 +1,9 @@
 """FastAPI gateway: LLM + allowlisted Odoo tools. Odoo stays source of truth."""
+import json
 import os
 
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import StreamingResponse
 
 from .agent import Agent, AgentBudgetExceeded
 from .llm import FakeLLM, LLMClient
@@ -27,9 +29,13 @@ def _odoo(channel_code):
         timeout=float(os.environ.get('ODOO_TIMEOUT', '20')))
 
 
-def _llm():
+def _llm(body=None):
     if os.environ.get('GATEWAY_FAKE_LLM') == '1':
         return FakeLLM([])
+    if isinstance(body, dict):
+        model = body.get('model')
+        if isinstance(model, str) and model.strip():
+            return LLMClient(model=model.strip())
     return LLMClient()
 
 
@@ -66,7 +72,7 @@ def agent_run(body: dict, x_gateway_key: str = Header(default='')):
         except OdooAPIError:
             pass
 
-    agent = Agent(_llm(), _odoo(channel_code), trace_sink=sink,
+    agent = Agent(_llm(body), _odoo(channel_code), trace_sink=sink,
                   budget_seconds=float(body.get('budget_seconds', 60)))
     try:
         result = agent.run(task)
@@ -74,3 +80,34 @@ def agent_run(body: dict, x_gateway_key: str = Header(default='')):
         raise HTTPException(status_code=408, detail=str(exc))
     result['traces'] = traces
     return result
+
+
+@app.post('/agent/run/stream')
+def agent_run_stream(body: dict, x_gateway_key: str = Header(default='')):
+    _check_key(x_gateway_key)
+    task = body.get('task', '')
+    channel_code = body.get('channel_code', '')
+    if not task or not channel_code:
+        raise HTTPException(status_code=400, detail='task and channel_code required')
+    traces = []
+
+    def sink(rec):
+        traces.append(rec)
+        try:
+            _odoo(channel_code)._do('POST', '/api/v1/channel/agent/trace',
+                                    json=dict(rec, channel_code=channel_code))
+        except OdooAPIError:
+            pass
+
+    agent = Agent(_llm(body), _odoo(channel_code), trace_sink=sink,
+                  budget_seconds=float(body.get('budget_seconds', 60)))
+
+    def gen():
+        try:
+            for ev in agent.run_stream(task):
+                yield 'data: %s\n\n' % json.dumps(ev)
+        except AgentBudgetExceeded as exc:
+            yield 'data: %s\n\n' % json.dumps({'type': 'error',
+                                               'error': str(exc)[:200]})
+
+    return StreamingResponse(gen(), media_type='text/event-stream')

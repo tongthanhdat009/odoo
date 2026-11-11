@@ -502,6 +502,110 @@ def _enqueue_op(env, channel_code, api_key, operation, ref, payload, audit_op):
              'data': {'job': job.id, 'state': job.state}}, 202, info)
 
 
+def service_refund(env, channel_code, api_key, external_id, payload):
+    """Enqueue credit-note creation for a posted invoice of this order."""
+    order = None
+    channel = _get_channel(env, channel_code, api_key)
+    if channel:
+        order = _find_channel_order(env, channel, (external_id or '').strip())
+    invoice_name = (payload or {}).get('invoice') if isinstance(payload, dict) else None
+    if not invoice_name and order:
+        posted = order.invoice_ids.filtered(
+            lambda m: m.move_type == 'out_invoice' and m.state == 'posted')
+        invoice_name = posted[0].name if posted else None
+    job_payload = {'invoice': invoice_name,
+                   'reason': ((payload or {}).get('reason') or '')[:500] if isinstance(payload, dict) else '',
+                   'post': bool((payload or {}).get('post')) if isinstance(payload, dict) else False}
+    return _enqueue_op(env, channel_code, api_key, 'create_refund',
+                       (external_id or '').strip(), job_payload, 'refund')
+
+
+def service_return(env, channel_code, api_key, external_id, payload):
+    """Enqueue delivery return for a confirmed/delivered order."""
+    return _enqueue_op(env, channel_code, api_key, 'process_return',
+                       (external_id or '').strip(),
+                       payload if isinstance(payload, dict) else {}, 'return')
+
+
+def service_reconcile(env, channel_code, api_key, body):
+    """Ordinary reconciliation report: shops POST (transaction_ref, amount).
+    No VNPay/bank auto-settlement: only match/confirm against posted docs."""
+    from odoo.addons.multi_channel_base.models.channel_reconcile import (
+        ChannelPaymentReconcile,
+    )
+    info = _new_audit_info(None, '', '')
+    channel = _get_channel(env, channel_code, api_key)
+    info['channel'] = channel
+    if not channel:
+        return (*_fail('auth', _('Invalid channel or key.'), False), info)
+    if _scope_denied(channel, 'scope_order_read'):
+        return (*_forbidden('order_read'), info)
+    if not isinstance(body, dict):
+        return (*_fail('bad_request', _('Body must be a JSON object.'), False), info)
+    ref = (body.get('transaction_ref') or '').strip()
+    try:
+        amount = float(body.get('amount', 0))
+    except (TypeError, ValueError):
+        return (*_fail('bad_request', _('Invalid amount.'), False), info)
+    if not ref or len(ref) > 64 or amount <= 0:
+        return (*_fail('bad_request', _('transaction_ref and amount > 0 required.'), False), info)
+    info['ref'] = ref
+    if _rate_limited(env, channel):
+        return (*_fail('rate_limited', _('Rate limit exceeded, retry later.'), True), info)
+    Recon = env['channel.payment.reconcile'].sudo()
+    existing = Recon.search([
+        ('channel_id', '=', channel.id), ('transaction_ref', '=', ref)], limit=1)
+    invoice = env['account.move'].sudo().search([
+        ('name', '=', body.get('invoice') or ''),
+        ('company_id', '=', channel.company_id.id),
+        ('move_type', '=', 'out_invoice'),
+    ], limit=1) if body.get('invoice') else False
+    vals = {'channel_id': channel.id,
+            'invoice_id': invoice.id if invoice else False,
+            'transaction_ref': ref, 'amount': amount,
+            'currency_id': (invoice.currency_id.id if invoice
+                            else channel.company_id.currency_id.id),
+            'note': (body.get('note') or '')[:256]}
+    if existing:
+        existing.write(vals)
+        rec = existing
+    else:
+        try:
+            with env.cr.savepoint():
+                rec = Recon.create(vals)
+        except Exception as exc:  # noqa: BLE001
+            return (*_fail('validation', str(exc)[:500], False), info)
+    matched = bool(rec.invoice_id and rec.invoice_id.state == 'posted'
+                    and abs(rec.invoice_id.amount_total - amount) <= 0.01)
+    rec.write({'state': 'matched' if matched else 'pending'})
+    ChannelPaymentReconcile = ChannelPaymentReconcile  # keep import used
+    return ({'success': True, 'data': {'ref': ref, 'state': rec.state,
+                                       'invoice': rec.invoice_id.name if rec.invoice_id else False}}, 200, info)
+
+
+def service_webhook_emit(env, channel_code, api_key, event, ref, data):
+    """Queue an Odoo -> shop webhook event (outbox pattern)."""
+    info = _new_audit_info(None, ref if isinstance(ref, str) else '', '')
+    channel = _get_channel(env, channel_code, api_key)
+    info['channel'] = channel
+    if not channel:
+        return (*_fail('auth', _('Invalid channel or key.'), False), info)
+    if _scope_denied(channel, 'scope_order_write'):
+        return (*_forbidden('order_write'), info)
+    if event not in ('stock.update', 'catalog.update', 'order.status'):
+        return (*_fail('bad_request', _('Unknown event.'), False), info)
+    if not isinstance(ref, str) or not ref.strip():
+        return (*_fail('bad_request', _('ref is required.'), False), info)
+    if _rate_limited(env, channel):
+        return (*_fail('rate_limited', _('Rate limit exceeded, retry later.'), True), info)
+    import json as _json
+    rec = env['channel.webhook.event'].sudo().create({
+        'channel_id': channel.id, 'event': event, 'ref': ref.strip()[:128],
+        'payload': _json.dumps(data or {}, ensure_ascii=False, default=str)[:4000],
+    })
+    return ({'success': True, 'data': {'event': rec.id, 'state': rec.state}}, 201, info)
+
+
 def service_requeue(env, channel_code, api_key, job_id):
     info = _new_audit_info(None, str(job_id), '')
     channel = _get_channel(env, channel_code, api_key)
@@ -893,6 +997,65 @@ class ChannelApi(http.Controller):
         response, status, info = _enqueue_op(
             env, channel_code, api_key, 'register_payment', ref, payload, 'payment')
         return self._respond(env, 'payment', response, status, info)
+
+    @http.route(['/api/channel/order/<string:external_id>/refund', '/api/v1/channel/order/<string:external_id>/refund'], type='http', auth='public', methods=['POST'], csrf=False)
+    def order_refund(self, external_id, channel_code=None):
+        env = request.env
+        api_key = request.httprequest.headers.get('X-Channel-Key')
+        body, err = self._parse_body()
+        if err and channel_code is None:
+            response, status = err
+            return self._respond(env, 'refund', response, status,
+                                 _new_audit_info(None, external_id, ''))
+        payload = body if isinstance(body, dict) else {}
+        if channel_code is None:
+            channel_code = payload.get('channel_code')
+        response, status, info = service_refund(
+            env, channel_code, api_key, external_id, payload)
+        return self._respond(env, 'refund', response, status, info)
+
+    @http.route(['/api/channel/order/<string:external_id>/return', '/api/v1/channel/order/<string:external_id>/return'], type='http', auth='public', methods=['POST'], csrf=False)
+    def order_return(self, external_id, channel_code=None):
+        env = request.env
+        api_key = request.httprequest.headers.get('X-Channel-Key')
+        body, err = self._parse_body()
+        if err and channel_code is None:
+            response, status = err
+            return self._respond(env, 'return', response, status,
+                                 _new_audit_info(None, external_id, ''))
+        payload = body if isinstance(body, dict) else {}
+        if channel_code is None:
+            channel_code = payload.get('channel_code')
+        response, status, info = service_return(
+            env, channel_code, api_key, external_id, payload)
+        return self._respond(env, 'return', response, status, info)
+
+    @http.route(['/api/channel/reconcile', '/api/v1/channel/reconcile'], type='http', auth='public', methods=['POST'], csrf=False)
+    def reconcile(self):
+        env = request.env
+        api_key = request.httprequest.headers.get('X-Channel-Key')
+        body, err = self._parse_body()
+        if err:
+            response, status = err
+            return self._respond(env, 'reconcile', response, status,
+                                 _new_audit_info(None, '', ''))
+        channel_code = body.get('channel_code') if isinstance(body, dict) else None
+        response, status, info = service_reconcile(env, channel_code, api_key, body)
+        return self._respond(env, 'reconcile', response, status, info)
+
+    @http.route(['/api/v1/channel/events'], type='http', auth='public', methods=['POST'], csrf=False)
+    def events_emit(self):
+        env = request.env
+        api_key = request.httprequest.headers.get('X-Channel-Key')
+        body, err = self._parse_body()
+        if err:
+            response, status = err
+            return self._respond(env, 'webhook', response, status,
+                                 _new_audit_info(None, '', ''))
+        response, status, info = service_webhook_emit(
+            env, body.get('channel_code'), api_key,
+            body.get('event'), body.get('ref'), body.get('data') or {})
+        return self._respond(env, 'webhook', response, status, info)
 
     @http.route(['/api/channel/jobs/<int:job_id>/requeue', '/api/v1/channel/jobs/<int:job_id>/requeue'], type='http', auth='public', methods=['POST'], csrf=False)
     def job_requeue(self, job_id):

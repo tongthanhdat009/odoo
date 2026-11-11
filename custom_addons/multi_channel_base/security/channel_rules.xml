@@ -7,4 +7,40 @@
         <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
         <field name="groups" eval="[(4, ref('base.group_user'))]"/>
     </record>
+    <record id="rule_channel_job_company" model="ir.rule">
+        <field name="name">Jobs: own channel companies</field>
+        <field name="model_id" ref="model_channel_sync_job"/>
+        <field name="domain_force">[('channel_id.company_id', 'in', company_ids)]</field>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+    </record>
+    <record id="rule_channel_audit_company" model="ir.rule">
+        <field name="name">Audit: own channel companies</field>
+        <field name="model_id" ref="model_channel_api_audit"/>
+        <field name="domain_force">['|', ('channel_id', '=', False), ('channel_id.company_id', 'in', company_ids)]</field>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+    </record>
+    <record id="rule_channel_alert_company" model="ir.rule">
+        <field name="name">Alerts: own channel companies</field>
+        <field name="model_id" ref="model_channel_sync_alert"/>
+        <field name="domain_force">[('channel_id.company_id', 'in', company_ids)]</field>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+    </record>
+    <record id="rule_channel_log_company" model="ir.rule">
+        <field name="name">Push logs: own channel companies</field>
+        <field name="model_id" ref="model_channel_order_log"/>
+        <field name="domain_force">[('channel_id.company_id', 'in', company_ids)]</field>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+    </record>
+    <record id="rule_channel_reconcile_company" model="ir.rule">
+        <field name="name">Reconcile: own channel companies</field>
+        <field name="model_id" ref="model_channel_payment_reconcile"/>
+        <field name="domain_force">[('channel_id.company_id', 'in', company_ids)]</field>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+    </record>
+    <record id="rule_channel_event_company" model="ir.rule">
+        <field name="name">Webhook events: own channel companies</field>
+        <field name="model_id" ref="model_channel_webhook_event"/>
+        <field name="domain_force">[('channel_id.company_id', 'in', company_ids)]</field>
+        <field name="groups" eval="[(4, ref('base.group_user'))]"/>
+    </record>
 </odoo>

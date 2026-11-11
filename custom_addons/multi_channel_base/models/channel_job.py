@@ -1,18 +1,28 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
 import json
+import logging
+import re
 from datetime import timedelta
 
+from markupsafe import Markup, escape
 from psycopg2 import IntegrityError
+
+import requests
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
+
+_logger = logging.getLogger(__name__)
 
 JOB_OPERATIONS = [
     ('confirm_order', 'Confirm Order'),
     ('create_invoice', 'Create Invoice'),
     ('post_invoice', 'Post Invoice'),
     ('register_payment', 'Register Payment'),
+    ('create_refund', 'Create Refund (Credit Note)'),
+    ('process_return', 'Process Delivery Return'),
+    ('discuss_reply', 'Discuss AI Reply'),
 ]
 JOB_OP_CODES = {code for code, _ in JOB_OPERATIONS}
 
@@ -144,6 +154,50 @@ class ChannelSyncJob(models.Model):
 
     # --- op handlers (all idempotent: replay returns the same outcome) ---
 
+    def _run_discuss_reply(self):
+        """Ask the AI gateway agent and post the answer as OdooBot.
+
+        Transport failures raise (retry with backoff via the job queue);
+        an empty answer posts a polite fallback and marks done."""
+        from .channel_discuss_bot import (
+            DISCUSS_FALLBACK_PARAM, GATEWAY_DEFAULT, GATEWAY_PARAM,
+            REPLY_BUDGET_SECONDS, _odoobot_id,
+        )
+        data = self._payload_dict()
+        discuss_id = data.get('discuss_channel_id')
+        task = (data.get('task') or '').strip()
+        if not discuss_id or not task:
+            raise UserError(_('discuss_reply needs discuss_channel_id and task.'))
+        gateway = (self.env['ir.config_parameter'].sudo().get_param(
+            GATEWAY_PARAM, GATEWAY_DEFAULT) or GATEWAY_DEFAULT).rstrip('/')
+        resp = requests.post(gateway + '/agent/run', json={
+            'channel_code': self.channel_id.code,
+            'task': task,
+            'budget_seconds': REPLY_BUDGET_SECONDS,
+        }, timeout=REPLY_BUDGET_SECONDS + 30)
+        resp.raise_for_status()
+        result = resp.json()
+        if not isinstance(result, dict):
+            raise UserError(_('Bad gateway response.'))
+        answer = (result.get('answer') or '').strip()
+        if result.get('status') != 'done' or not answer:
+            answer = self.env['ir.config_parameter'].sudo().get_param(
+                DISCUSS_FALLBACK_PARAM,
+                _('Xin lỗi, tôi chưa tìm được câu trả lời. Bạn thử lại sau nhé.'),
+            ) or _('Xin lỗi, tôi chưa tìm được câu trả lời. Bạn thử lại sau nhé.')
+            if result.get('error'):
+                _logger.warning('discuss agent failed: %s', result.get('error'))
+        discuss = self.env['discuss.channel'].browse(discuss_id)
+        if not discuss.exists():
+            raise UserError(_('Discuss channel not found.'))
+        body = Markup('<p>%s</p>' % '<br/>'.join(
+            re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', escape(line))
+            for line in answer.splitlines() if line.strip()))
+        discuss.with_context(skip_ai_reply=True).sudo().message_post(
+            author_id=_odoobot_id(self.env), body=body,
+            message_type='comment', subtype_xmlid='mail.mt_comment')
+        return {'discuss_channel': discuss_id, 'answered': True}
+
     def _run_confirm_order(self):
         order = self._find_order().with_company(self.channel_id.company_id)
         if not order:
@@ -156,6 +210,22 @@ class ChannelSyncJob(models.Model):
         self.sale_order_id = order.id
         return {'order': order.name, 'state': order.state}
 
+    def _check_invoice_policy(self, order):
+        """Strict invoice policy: delivery-based lines need at least a
+        partial delivery; nothing-delivered blocks unless force=True
+        (human-approved exception, audited). Partial never invoices the
+        undelivered part (Odoo standard: delivered qty only)."""
+        if self._payload_flag('force'):
+            return True
+        has_delivery_policy = any(
+            ln.product_id.invoice_policy == 'delivery'
+            for ln in order.order_line.filtered(lambda ln: not ln.display_type))
+        if has_delivery_policy and order.delivery_status in (False, None, 'pending', 'no'):
+            raise UserError(
+                _('Order %s has delivery-based lines but nothing delivered: '
+                  'deliver first or retry with force=True.') % order.name)
+        return True
+
     def _run_create_invoice(self):
         order = self._find_order().with_company(self.channel_id.company_id)
         if not order:
@@ -165,6 +235,7 @@ class ChannelSyncJob(models.Model):
                     'invoices': order.invoice_ids.mapped('name')}
         if order.invoice_status == 'no':
             raise UserError(_('Order %s has nothing invoiceable.') % order.name)
+        self._check_invoice_policy(order)
         invoices = order._create_invoices()
         self.sale_order_id = order.id
         if self._payload_flag('post'):
@@ -208,7 +279,14 @@ class ChannelSyncJob(models.Model):
             raise UserError(_('Invoice %s is not posted.') % invoice_name)
         if invoice.payment_state == 'paid':
             return {'invoice': invoice.name, 'duplicate': True}
-        journal = self.env['account.journal'].sudo().browse(int(journal_id))
+        if not journal_id:
+            journal = self.channel_id._channel_default_journal()
+            if not journal:
+                raise UserError(
+                    _('No bank/cash journal for company %s: set sale.channel journal.')
+                    % self.channel_id.company_id.name)
+        else:
+            journal = self.env['account.journal'].sudo().browse(int(journal_id))
         if not journal.exists() or journal.company_id != self.channel_id.company_id \
                 or journal.type not in ('bank', 'cash'):
             raise UserError(_('Invalid journal for this company.'))
@@ -222,7 +300,98 @@ class ChannelSyncJob(models.Model):
                 'payment_method_line_id': method_lines[0].id,
             })
         payments = wizard._create_payments()
+        self._mark_reconciled(invoice, payments)
         return {'invoice': invoice.name, 'payments': payments.mapped('name')}
+
+    def _run_create_refund(self):
+        """Credit note for a posted out_invoice. Idempotent: same job ref
+        replays the existing refund. Never deletes posted documents."""
+        payload = self._payload_dict()
+        invoice_name = payload.get('invoice')
+        reason = (payload.get('reason') or '')[:500]
+        if not invoice_name:
+            raise UserError(_('create_refund needs invoice.'))
+        invoice = self.env['account.move'].sudo().search([
+            ('name', '=', invoice_name),
+            ('company_id', '=', self.channel_id.company_id.id),
+            ('move_type', '=', 'out_invoice'),
+        ], limit=1)
+        if not invoice:
+            raise UserError(_('Invoice not found: %s') % invoice_name)
+        if invoice.state != 'posted':
+            raise UserError(_('Only posted invoices can be refunded: %s.') % invoice_name)
+        existing = self.env['account.move'].sudo().search([
+            ('reversed_entry_id', '=', invoice.id),
+            ('company_id', '=', self.channel_id.company_id.id),
+        ], limit=1)
+        if existing:
+            return {'invoice': invoice.name, 'duplicate': True,
+                    'refund': existing.name, 'state': existing.state}
+        reverses = invoice.with_company(
+            self.channel_id.company_id)._reverse_moves(
+            default_values_list=[{'invoice_origin': invoice.name,
+                                  'ref': reason or 'Channel refund %s' % self.external_id}])
+        refund = reverses[0] if reverses else False
+        if not refund:
+            raise UserError(_('Refund creation failed for %s.') % invoice_name)
+        if self._payload_flag('post'):
+            refund.filtered(lambda m: m.state == 'draft').action_post()
+        return {'invoice': invoice.name, 'refund': refund.name,
+                'state': refund.state}
+
+    def _run_process_return(self):
+        """Delivery return via stock.return.picking wizard. Only done pickings;
+        qty comes from payload lines [{product_id/qty}] or full qty fallback."""
+        order = self._find_order().with_company(self.channel_id.company_id)
+        if not order:
+            raise UserError(_('Order not found: %s') % self.external_id)
+        done_pickings = order.picking_ids.filtered(lambda p: p.state == 'done')
+        if not done_pickings:
+            raise UserError(
+                _('Order %s has no done delivery to return.') % order.name)
+        picking = done_pickings[0]
+        if picking.return_ids.filtered(lambda r: r.state != 'cancel'):
+            returned = picking.return_ids.filtered(lambda r: r.state != 'cancel')[0]
+            return {'order': order.name, 'duplicate': True,
+                    'return': returned.name}
+        wizard = self.env['stock.return.picking'].sudo().with_context(
+            active_id=picking.id, active_model='stock.picking',
+            active_ids=picking.ids).create({'picking_id': picking.id})
+        # Default wizard lines have qty 0: fill from payload or full qty.
+        wanted = {str(ln.get('product_id')): float(ln.get('qty', 0) or 0)
+                  for ln in (self._payload_dict().get('lines') or [])
+                  if isinstance(ln, dict)}
+        for wline in wizard.product_return_moves:
+            key = str(wline.product_id.id)
+            full = wline.move_id.quantity or wline.move_quantity or 1.0
+            wline.quantity = wanted.get(key, full) if wanted else full
+            if wline.quantity <= 0:
+                raise UserError(
+                    _('Return qty must be > 0 for %s.') % wline.product_id.name)
+        new_picking = wizard._create_return()
+        return {'order': order.name, 'return': new_picking.name,
+                'origin': picking.name}
+
+    def _mark_reconciled(self, invoice, payments):
+        """Hook for ordinary reconciliation: link transaction_ref to payment."""
+        ref = (self._payload_dict().get('transaction_ref') or '').strip()[:128]
+        if not ref:
+            return
+        Recon = self.env['channel.payment.reconcile'].sudo()
+        existing = Recon.search([
+            ('channel_id', '=', self.channel_id.id),
+            ('transaction_ref', '=', ref),
+        ], limit=1)
+        vals = {'channel_id': self.channel_id.id,
+                'invoice_id': invoice.id,
+                'transaction_ref': ref,
+                'amount': float(self._payload_dict().get('amount') or 0.0),
+                'currency_id': invoice.currency_id.id,
+                'state': 'matched' if payments else 'pending'}
+        if existing:
+            existing.write(vals)
+        else:
+            Recon.create(vals)
 
     # --- helpers ---
 

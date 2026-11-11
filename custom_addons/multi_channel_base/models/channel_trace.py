@@ -1,6 +1,8 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
-from odoo import _, fields, models
+import re
+
+from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 
 # Agent tool allowlist. Mirrored in ai_gateway/agent.py; the server enforces
@@ -14,6 +16,15 @@ AGENT_TOOLS = [
 ]
 AGENT_TOOL_CODES = {code for code, _ in AGENT_TOOLS}
 BANNED_TOOL_MARKERS = ('chain_of_thought', 'reasoning', 'system_prompt', 'secret')
+
+_EMAIL_RE = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}')
+_PHONE_RE = re.compile(r'(?<!\d)(?:\+?\d[\d .\-()]{7,}\d)(?!\d)')
+
+
+def mask_pii(text):
+    """Mask email/phone before storing trace text. Mirrors ai_gateway mask."""
+    text = _EMAIL_RE.sub('[redacted-email]', text or '')
+    return _PHONE_RE.sub('[redacted-phone]', text)
 
 
 class ChannelAgentTrace(models.Model):
@@ -44,3 +55,14 @@ class ChannelAgentTrace(models.Model):
         for marker in BANNED_TOOL_MARKERS:
             if marker in lowered:
                 raise UserError(_('Trace must not contain %s.') % marker)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if vals.get('ref'):
+                vals['ref'] = mask_pii(vals['ref'])[:128]
+            if vals.get('error'):
+                vals['error'] = mask_pii(vals['error'])[:500]
+            if vals.get('correlation_id'):
+                vals['correlation_id'] = mask_pii(vals['correlation_id'])[:128]
+        return super().create(vals_list)
