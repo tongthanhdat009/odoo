@@ -1,12 +1,28 @@
-SHELL := /bin/bash
+# odoo — task runner (pwsh, chạy được trên Windows + Linux/macOS có pwsh)
+# Chạy: make install | make dev | make test
+# Yêu cầu: GNU Make + pwsh 7+, Python 3.10+, docker (Postgres trong container odoo), uv (khuyến nghị)
+# QUAN TRỌNG: bản make Windows32 không truyền được UTF-8 qua command line,
+# nên mọi DÒNG RECIPE (dòng bắt đầu bằng TAB) phải là ASCII thuần (tiếng Việt
+# không dấu). Chữ có dấu chỉ được dùng trong comment và sau ## (help text).
+# Lưu ý: bản make Windows32 chỉ tôn trọng SHELL ở chế độ mỗi-dòng-một-process,
+# KHÔNG dùng .ONESHELL — mỗi dòng recipe phải tự chứa, nối lệnh bằng ";" trên cùng dòng.
+
+ifeq ($(OS),Windows_NT)
+SHELL := pwsh.exe
+ODOO_PY := .venv/Scripts/python.exe
+GATEWAY_PY := ai_gateway/.venv/Scripts/python.exe
+else
+SHELL := pwsh
+ODOO_PY := .venv/bin/python
+GATEWAY_PY := ai_gateway/.venv/bin/python
+endif
+.SHELLFLAGS := -NoProfile -Command
 .DEFAULT_GOAL := help
 
 # ── Paths & tools ──────────────────────────────────────────────────
-ODOO_PY    := .venv/bin/python
-GATEWAY_PY := ai_gateway/.venv/bin/python
-ADDONS     := $(PWD)/addons,$(PWD)/odoo/addons,$(PWD)/custom_addons
+ADDONS := $(CURDIR)/addons,$(CURDIR)/odoo/addons,$(CURDIR)/custom_addons
 
-# ── DB (Postgres trong docker wq-postgres) ─────────────────────────
+# ── DB (Postgres trong docker container odoo) ─────────────────────────
 DB_HOST     := 127.0.0.1
 DB_PORT     := 55432
 DB_USER     := wq_pipeline
@@ -31,38 +47,36 @@ ODOO_BASE := $(ODOO_PY) odoo-bin --addons-path=$(ADDONS) \
 # ── Help ───────────────────────────────────────────────────────────
 .PHONY: help
 help: ## Hiện tất cả lệnh
-	@echo "odoo — make aliases"
+	@echo "odoo - make aliases"
 	@echo ""
-	@grep -E '^[a-zA-Z0-9_.-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?##"} {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
+	@Select-String -Path $(MAKEFILE_LIST) -Pattern '^([A-Za-z0-9_.-]+)\s*:.*##\s*(.*)$$' | ForEach-Object { $$m = $$_.Matches[0].Groups; Write-Host ("  {0,-18} {1}" -f $$m[1].Value, $$m[2].Value) }
 	@echo ""
-	@echo "Ví dụ:"
-	@echo "  make install          # tạo venv + cài deps (odoo + gateway)"
+	@echo "Vi du:"
+	@echo "  make install          # tao venv + cai deps (odoo + gateway)"
 	@echo "  make dev              # Odoo (:8069) + gateway (:8090) song song"
-	@echo "  make test             # test multi_channel_base trên mc_base_test"
+	@echo "  make test             # test multi_channel_base tren mc_base_test"
 
 # ── Install ────────────────────────────────────────────────────────
 .PHONY: install install-odoo install-gateway
 install: install-odoo install-gateway ## Tạo venv + cài deps (odoo + gateway)
 
 install-odoo: ## venv odoo + pip install requirements.txt
-	@if [ ! -x "$(ODOO_PY)" ]; then \
-		echo "→ tạo .venv..."; \
-		if command -v uv >/dev/null 2>&1; then uv venv .venv; else python3 -m venv .venv; fi; \
-	fi
-	@if command -v uv >/dev/null 2>&1; then uv pip install --python $(ODOO_PY) -r requirements.txt; else $(ODOO_PY) -m pip install -r requirements.txt; fi
+	if (!(Test-Path "$(ODOO_PY)")) { Write-Output "-> tao .venv..."; if (Get-Command uv -ErrorAction SilentlyContinue) { uv venv .venv } else { python -m venv .venv } }
+	if (Get-Command uv -ErrorAction SilentlyContinue) { uv pip install --python "$(ODOO_PY)" -r requirements.txt } else { & "$(ODOO_PY)" -m pip install -r requirements.txt }
 
 install-gateway: ## venv gateway + pip install requirements
-	@if [ ! -x "$(GATEWAY_PY)" ]; then \
-		echo "→ tạo ai_gateway/.venv..."; \
-		if command -v uv >/dev/null 2>&1; then uv venv ai_gateway/.venv; else python3 -m venv ai_gateway/.venv; fi; \
-	fi
-	@if command -v uv >/dev/null 2>&1; then uv pip install --python $(GATEWAY_PY) -r ai_gateway/requirements.txt; else $(GATEWAY_PY) -m pip install -r ai_gateway/requirements.txt; fi
+	if (!(Test-Path "$(GATEWAY_PY)")) { Write-Output "-> tao ai_gateway/.venv..."; if (Get-Command uv -ErrorAction SilentlyContinue) { uv venv ai_gateway/.venv } else { python -m venv ai_gateway/.venv } }
+	if (Get-Command uv -ErrorAction SilentlyContinue) { uv pip install --python "$(GATEWAY_PY)" -r ai_gateway/requirements.txt } else { & "$(GATEWAY_PY)" -m pip install -r ai_gateway/requirements.txt }
 
 # ── DB ─────────────────────────────────────────────────────────────
 .PHONY: db-check
 db-check: ## Kiểm tra Postgres docker + DB test/fresh/prod
-	@docker exec wq-postgres psql -U $(DB_USER) -d postgres -c "\l" | grep -E "mc_base_test|mc_base_fresh|odoo_prod" || \
-		(echo "✗ Không thấy DB — kiểm tra container wq-postgres"; exit 1)
+	$$out = docker exec odoo psql -U $(DB_USER) -d postgres -c '\l' 2>&1 | Out-String; if ($$out -notmatch 'mc_base_test|mc_base_fresh|odoo_prod') { Write-Error 'Khong thay DB - kiem tra container odoo'; exit 1 }; Write-Output 'OK: Postgres + DB test/fresh/prod'
+
+.PHONY: db-init
+db-init: ## Khoi tao DB test/fresh (base + multi_channel_base). Chay 1 lan sau db-check
+	$(ODOO_BASE) -d $(DB_TEST) -i base,multi_channel_base --stop-after-init
+	$(ODOO_BASE) -d $(DB_FRESH) -i base,multi_channel_base --stop-after-init
 
 # ── Dev — chạy lẻ ──────────────────────────────────────────────────
 .PHONY: dev-odoo dev-fresh dev-gateway
@@ -73,43 +87,41 @@ dev-fresh: db-check ## Chạy Odoo (DB fresh, http://localhost:8069)
 	$(ODOO_BASE) -d $(DB_FRESH)
 
 dev-gateway: ## Chạy AI gateway (http://localhost:8090, tự nạp ai_gateway/.env)
-	@if [ -f ai_gateway/.env ]; then set -a; . ./ai_gateway/.env; set +a; fi; \
-	ODOO_BASE_URL=$${ODOO_BASE_URL:-$(ODOO_BASE_URL)} ODOO_API_KEY=$${ODOO_API_KEY:-$(ODOO_API_KEY)} GATEWAY_API_KEY=$${GATEWAY_API_KEY:-$(GATEWAY_API_KEY)} \
-		$(GATEWAY_PY) -m uvicorn ai_gateway.app:app --host 127.0.0.1 --port $(GATEWAY_PORT)
+	if (Test-Path 'ai_gateway/.env') { Get-Content 'ai_gateway/.env' | ForEach-Object { if ($$_ -match '^\s*([^#=]+?)\s*=\s*(.*)$$') { $$k = $$Matches[1].Trim(); $$v = $$Matches[2].Trim() -replace '^[''"]|[''"]$$', ''; Set-Content "env:$$k" -Value $$v } } }
+	if ([string]::IsNullOrEmpty($$env:ODOO_BASE_URL)) { $$env:ODOO_BASE_URL = '$(ODOO_BASE_URL)' }
+	if ([string]::IsNullOrEmpty($$env:ODOO_API_KEY)) { $$env:ODOO_API_KEY = '$(ODOO_API_KEY)' }
+	if ([string]::IsNullOrEmpty($$env:GATEWAY_API_KEY)) { $$env:GATEWAY_API_KEY = '$(GATEWAY_API_KEY)' }
+	& "$(GATEWAY_PY)" -m uvicorn ai_gateway.app:app --host 127.0.0.1 --port $(GATEWAY_PORT)
 
 # ── Dev — chạy full ────────────────────────────────────────────────
 .PHONY: dev dev-bg dev-stop urls open logs
 dev: ## Chạy Odoo + gateway song song (Ctrl+C để dừng tất cả)
-	@$(MAKE) -j2 dev-odoo dev-gateway
+	$(MAKE) -j2 dev-odoo dev-gateway
 
 dev-bg: ## Chạy Odoo + gateway ở background (log ra .make-dev-*.log)
-	@echo "→ Chạy background..."
-	@nohup $(ODOO_BASE) -d $(DB_TEST) > .make-dev-odoo.log 2>&1 & echo $$! > .make-dev-odoo.pid; \
-	if [ -f ai_gateway/.env ]; then set -a; . ./ai_gateway/.env; set +a; fi; \
-	nohup env ODOO_BASE_URL=$${ODOO_BASE_URL:-$(ODOO_BASE_URL)} ODOO_API_KEY=$${ODOO_API_KEY:-$(ODOO_API_KEY)} GATEWAY_API_KEY=$${GATEWAY_API_KEY:-$(GATEWAY_API_KEY)} \
-		$(GATEWAY_PY) -m uvicorn ai_gateway.app:app --host 127.0.0.1 --port $(GATEWAY_PORT) > .make-dev-gateway.log 2>&1 & echo $$! > .make-dev-gateway.pid; \
-	echo "✓ PID: $$(cat .make-dev-odoo.pid) (odoo) $$(cat .make-dev-gateway.pid) (gateway)"; \
-	echo "  log: .make-dev-*.log  |  dừng: make dev-stop  |  urls: make urls"
+	Write-Output '-> Chay background...'
+	if (Test-Path 'ai_gateway/.env') { Get-Content 'ai_gateway/.env' | ForEach-Object { if ($$_ -match '^\s*([^#=]+?)\s*=\s*(.*)$$') { $$k = $$Matches[1].Trim(); $$v = $$Matches[2].Trim() -replace '^[''"]|[''"]$$', ''; Set-Content "env:$$k" -Value $$v } } }
+	if ([string]::IsNullOrEmpty($$env:ODOO_BASE_URL)) { $$env:ODOO_BASE_URL = '$(ODOO_BASE_URL)' }
+	if ([string]::IsNullOrEmpty($$env:ODOO_API_KEY)) { $$env:ODOO_API_KEY = '$(ODOO_API_KEY)' }
+	if ([string]::IsNullOrEmpty($$env:GATEWAY_API_KEY)) { $$env:GATEWAY_API_KEY = '$(GATEWAY_API_KEY)' }
+	$$p1 = Start-Process -FilePath "$(ODOO_PY)" -ArgumentList 'odoo-bin','--addons-path=$(ADDONS)','--db_host=$(DB_HOST)','--db_port=$(DB_PORT)','--db_user=$(DB_USER)','--db_password=$(DB_PASSWORD)','--http-port=$(ODOO_PORT)','-d','$(DB_TEST)' -WorkingDirectory "$(CURDIR)" -RedirectStandardOutput '.make-dev-odoo.log' -RedirectStandardError '.make-dev-odoo.err.log' -PassThru; $$p1.Id | Set-Content '.make-dev-odoo.pid'
+	$$p2 = Start-Process -FilePath "$(GATEWAY_PY)" -ArgumentList '-m','uvicorn','ai_gateway.app:app','--host','127.0.0.1','--port','$(GATEWAY_PORT)' -WorkingDirectory "$(CURDIR)" -RedirectStandardOutput '.make-dev-gateway.log' -RedirectStandardError '.make-dev-gateway.err.log' -PassThru; $$p2.Id | Set-Content '.make-dev-gateway.pid'
+	$$a = Get-Content '.make-dev-odoo.pid'; $$b = Get-Content '.make-dev-gateway.pid'; Write-Output "PID: $$a (odoo) $$b (gateway)"; Write-Output '  log: .make-dev-*.log  |  dung: make dev-stop  |  urls: make urls'
 
 dev-stop: ## Dừng các process dev-bg
-	@for f in .make-dev-odoo.pid .make-dev-gateway.pid; do \
-		if [ -f "$$f" ]; then pid=$$(cat $$f); kill $$pid 2>/dev/null && echo "✓ killed $$pid ($$f)" || echo "- $$f ($$pid) đã dừng"; rm -f $$f; fi; \
-	done
-	@rm -f .make-dev-*.log
-	@echo "→ Đã dừng dev-bg"
+	foreach ($$f in @('.make-dev-odoo.pid','.make-dev-gateway.pid')) { if (Test-Path $$f) { $$id = Get-Content $$f; try { Stop-Process -Id $$id -Force; Write-Output "killed $$id ($$f)" } catch { Write-Output "$$f ($$id) da dung" }; Remove-Item $$f -Force } }
+	Remove-Item .make-dev-*.log -Force -ErrorAction SilentlyContinue; Write-Output '-> Da dung dev-bg'
 
 urls: ## In URLs dev
 	@echo "  Odoo:    http://localhost:$(ODOO_PORT)/web/login  (DB: $(DB_TEST))"
 	@echo "  Gateway: http://localhost:$(GATEWAY_PORT)/health"
 	@echo "  Postgres: $(DB_HOST):$(DB_PORT)  (user/db: $(DB_USER), DB test: $(DB_TEST))"
 
-open: ## Mở Odoo + gateway docs bằng xdg-open/open
-	@(command -v xdg-open >/dev/null && xdg-open http://localhost:$(ODOO_PORT)/web/login & xdg-open http://localhost:$(GATEWAY_PORT)/docs &) || \
-	 (command -v open >/dev/null && open http://localhost:$(ODOO_PORT)/web/login & open http://localhost:$(GATEWAY_PORT)/docs &) || \
-	 echo "Không tìm thấy xdg-open/open — dùng 'make urls' để xem URL"
+open: ## Mở Odoo + gateway docs trên trình duyệt
+	Start-Process "http://localhost:$(ODOO_PORT)/web/login"; Start-Process "http://localhost:$(GATEWAY_PORT)/docs"
 
 logs: ## Xem log dev-bg (odoo)
-	@tail -f .make-dev-odoo.log
+	Get-Content '.make-dev-odoo.log','.make-dev-odoo.err.log' -Tail 100 -Wait
 
 # ── Test ───────────────────────────────────────────────────────────
 .PHONY: test test-fresh test-tag gateway-test check
@@ -121,15 +133,14 @@ test-fresh: ## Cài mới module trên mc_base_fresh + test
 
 TAG ?=
 test-tag: ## Chạy 1 test: make test-tag TAG=TestClass.test_method
-	@if [ -z "$(TAG)" ]; then echo "✗ Thiếu TAG — vd: make test-tag TAG=TestSync.test_push"; exit 1; fi
+	if ([string]::IsNullOrEmpty('$(TAG)')) { Write-Error 'Thieu TAG - vd: make test-tag TAG=TestSync.test_push'; exit 1 }
 	$(ODOO_BASE) -d $(DB_TEST) -u multi_channel_base --test-enable --stop-after-init --test-tags '/multi_channel_base:$(TAG)'
 
 gateway-test: ## Test gateway (offline, không cần Odoo DB)
-	$(GATEWAY_PY) -m pytest ai_gateway/tests/ -q
+	& "$(GATEWAY_PY)" -m pytest ai_gateway/tests/ -q
 
 check: gateway-test ## Smoke check nhanh (gateway tests + odoo version)
-	@$(ODOO_PY) odoo-bin --version
-	@echo "✓ check xong"
+	& "$(ODOO_PY)" odoo-bin --version; Write-Output 'check xong'
 
 # ── Module ─────────────────────────────────────────────────────────
 .PHONY: update shell
@@ -142,5 +153,4 @@ shell: ## Odoo shell trên DB test
 # ── Clean ──────────────────────────────────────────────────────────
 .PHONY: clean
 clean: ## Xóa __pycache__
-	@find . -name "__pycache__" -type d -not -path "./.venv/*" -not -path "./ai_gateway/.venv/*" | xargs rm -rf
-	@echo "✓ clean xong"
+	Get-ChildItem -Recurse -Directory -Filter '__pycache__' -ErrorAction SilentlyContinue | Where-Object { $$_.FullName -notmatch '[\\/]\.venv([\\/]|$$)' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue; Write-Output 'clean xong'
