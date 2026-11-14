@@ -45,7 +45,7 @@ Note: `odoo/` is an **implicit namespace package** — there is no `odoo/__init_
 
 ### Testing Requirements
 - Addon tests live in the addon's own `tests/` package and import from `odoo.tests.common` (`TransactionCase`, `HttpCase`, `SavepointCase`, `tagged`).
-- PostgreSQL runs in docker here (`wq-local-clone` → `127.0.0.1:55432`, user/db `wq_pipeline`). Test DBs: `mc_base_test`, `mc_base_fresh`. Never point a test run at `odoo_prod`.
+- PostgreSQL runs in docker here (container `odoo` → `127.0.0.1:55432`, user/db `wq_pipeline`). Test DBs: `mc_base_test`, `mc_base_fresh`. Never point a test run at `odoo_prod`.
 - Run one module's tests: `python odoo-bin -d mc_base_test --db_host=127.0.0.1 --db_port=55432 --db_user=wq_pipeline --db_password=wq_local_only --addons-path=$PWD/addons:$PWD/odoo/addons:$PWD/custom_addons -u multi_channel_base --test-enable --stop-after-init`
 - Run a subset: add `--test-tags '/multi_channel_base:TestClass.test_method'`.
 - Tags: `standard`, `at_install`, `post_install`, `pre_install`, `external` — parsed by `odoo/tests/tag_selector.py`.
