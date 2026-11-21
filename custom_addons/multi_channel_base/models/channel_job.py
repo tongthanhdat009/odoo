@@ -203,12 +203,17 @@ class ChannelSyncJob(models.Model):
         if not order:
             raise UserError(_('Order not found: %s') % self.external_id)
         if order.state == 'sale':
-            return {'order': order.name, 'duplicate': True}
-        if order.state not in ('draft', 'sent'):
-            raise UserError(_('Order %s is %s, cannot confirm.') % (order.name, order.state))
-        order.action_confirm()
-        self.sale_order_id = order.id
-        return {'order': order.name, 'state': order.state}
+            outcome = {'order': order.name, 'duplicate': True}
+        else:
+            if order.state not in ('draft', 'sent'):
+                raise UserError(_('Order %s is %s, cannot confirm.') % (order.name, order.state))
+            order.action_confirm()
+            self.sale_order_id = order.id
+            outcome = {'order': order.name, 'state': order.state}
+        if self.channel_id.auto_invoice:
+            self._enqueue(self.env, self.channel_id, 'create_invoice',
+                          self.external_id, {'post': True})
+        return outcome
 
     def _check_invoice_policy(self, order):
         """Strict invoice policy: delivery-based lines need at least a
@@ -231,6 +236,9 @@ class ChannelSyncJob(models.Model):
         if not order:
             raise UserError(_('Order not found: %s') % self.external_id)
         if order.invoice_status == 'invoiced':
+            if self.channel_id.auto_invoice:
+                self._enqueue_auto_payments(order.invoice_ids.filtered(
+                    lambda m: m.move_type == 'out_invoice'))
             return {'order': order.name, 'duplicate': True,
                     'invoices': order.invoice_ids.mapped('name')}
         if order.invoice_status == 'no':
@@ -240,9 +248,22 @@ class ChannelSyncJob(models.Model):
         self.sale_order_id = order.id
         if self._payload_flag('post'):
             invoices.filtered(lambda m: m.state == 'draft').action_post()
+        if self.channel_id.auto_invoice:
+            self._enqueue_auto_payments(invoices)
         return {'order': order.name,
                 'invoices': invoices.mapped('name'),
                 'states': invoices.mapped('state')}
+
+    def _enqueue_auto_payments(self, invoices):
+        """Chain helper for auto_invoice: one register_payment job per posted,
+        unpaid invoice. Idempotent via the job unique key; paid ones skipped."""
+        for invoice in invoices.filtered(lambda m: m.state == 'posted'):
+            if invoice.payment_state == 'paid':
+                continue
+            self._enqueue(self.env, self.channel_id, 'register_payment',
+                          invoice.name,
+                          {'invoice': invoice.name,
+                           'amount': invoice.amount_total})
 
     def _run_post_invoice(self):
         order = self._find_order().with_company(self.channel_id.company_id)
@@ -260,8 +281,8 @@ class ChannelSyncJob(models.Model):
         invoice_name = payload.get('invoice')
         amount = payload.get('amount')
         journal_id = payload.get('journal_id')
-        if not invoice_name or amount is None or not journal_id:
-            raise UserError(_('register_payment needs invoice, amount, journal_id.'))
+        if not invoice_name or amount is None:
+            raise UserError(_('register_payment needs invoice and amount.'))
         try:
             amount = float(amount)
         except (TypeError, ValueError):

@@ -39,6 +39,9 @@ class SaleChannel(models.Model):
         default=0.0,
         help='Orders above this untaxed/total amount need an approved approval '
              'suggestion before confirm. 0 disables the rule (admin sets per company).')
+    auto_invoice = fields.Boolean(
+        default=False,
+        help='Paid pushes auto-run confirm, create invoice plus post, register payment.')
 
     _code_uniq = models.Constraint('unique(code)', 'Channel code must be unique.')
 

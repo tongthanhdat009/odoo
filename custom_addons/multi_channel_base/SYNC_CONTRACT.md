@@ -96,6 +96,13 @@ tường minh). Cron 1p xử lý, backoff mũ, dead-letter sau `max_attempts`.
 `transaction_ref`; tiền chỉ ghi nhận khi invoice đã post (payment.register
 chuẩn). `payment_method` không bao giờ đánh dấu đã trả tiền.
 
+Auto-invoice: channel bật `auto_invoice` coi mỗi push mới là đơn đã trả
+tiền — `order_push` enqueue `confirm_order` (sau approval check),
+confirm enqueue `create_invoice` (`post=True`), post xong enqueue một
+`register_payment` cho mỗi invoice đã post (journal bank/cash mặc định của
+channel, bỏ qua invoice đã paid). Mọi mắt xích đều qua job queue idempotent;
+đơn quá ngưỡng chưa duyệt vẫn nằm draft, không tạo confirm job.
+
 ## 5. Version, scope, AI
 
 - Legacy `/api/channel/*` vẫn chạy, trả header `Deprecation: true` +

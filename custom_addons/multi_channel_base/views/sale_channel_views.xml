@@ -39,6 +39,7 @@
                         <field name="rate_limit"/>
                         <field name="rate_window"/>
                         <field name="agent_approve_over"/>
+                        <field name="auto_invoice"/>
                     </group>
                     <group string="Shop webhooks (Odoo -&gt; shop)">
                         <field name="webhook_url"/>

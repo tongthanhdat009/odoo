@@ -219,6 +219,12 @@ def service_order_push(env, channel_code, api_key, body):
         _logger.exception('order_push failed %s/%s', channel_code, external_id)
         _record_error(_('Internal error'))
         return (*_fail('create_failed', _('Internal error, retry later.'), True), info)
+    if channel.auto_invoice:
+        from odoo.addons.multi_channel_base.models.channel_job import ChannelSyncJob
+        allowed, _suggestion_id = _check_confirm_approval(env, channel, order)
+        if allowed:
+            ChannelSyncJob._enqueue(env, channel, 'confirm_order', external_id, {})
+        # else: draft stays plus the approval suggestion the check created.
     return ({'success': True, 'data': {'order': order.name}}, 201, info)
 
 
