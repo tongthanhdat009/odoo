@@ -1,0 +1,46 @@
+name: CD-Production (odoo-prod)
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - 'custom_addons/**'
+      - 'ai_gateway/**'
+      - 'requirements.txt'
+      - '.github/workflows/cd-production.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: odoo-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy to vps70 (git pull + restart)
+        uses: appleboy/ssh-action@029f5b4aeeeb58fdfe1410a5d17f967dacf36262 # v1.0.3
+        with:
+          host: ${{ secrets.PRODUCTION_HOST }}
+          username: ${{ secrets.PRODUCTION_USER }}
+          key: ${{ secrets.PRODUCTION_SSH_KEY }}
+          script: |
+            set -e
+            cd /opt/odoo-prod
+            GIT_SSH_COMMAND="ssh -i /root/.ssh/id_ed25519 -o IdentitiesOnly=yes" git fetch origin master --depth 5
+            GIT_SSH_COMMAND="ssh -i /root/.ssh/id_ed25519 -o IdentitiesOnly=yes" git reset --hard origin/master
+            .venv-prod/bin/pip install -q -r requirements.txt
+            ai_gateway/.venv-prod/bin/pip install -q -r ai_gateway/requirements.txt
+            .venv-prod/bin/python odoo-bin -c odoo-prod.conf -d odoo_prod --stop-after-init -u multi_channel_base
+            systemctl restart odoo-prod odoo-gateway
+            sleep 15
+            systemctl is-active --quiet odoo-prod
+            systemctl is-active --quiet odoo-gateway
+            curl -sf -m 20 http://127.0.0.1:8069/web/login -o /dev/null
+            curl -sf -m 20 http://127.0.0.1:8090/health -o /dev/null
+            echo "DEPLOY_OK $(git rev-parse --short HEAD)"
