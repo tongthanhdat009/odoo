@@ -193,7 +193,7 @@ class ChannelP0Case(TransactionCase):
             [('channel_id', '=', ch.id), ('external_id', '=', 'M1')], limit=1)
         self.assertEqual(order.order_line.product_id, prod_b)
 
-    def test_stock_ok_and_unknown_sku_zero(self):
+    def test_stock_ok_and_unknown_sku_404(self):
         ch = self._make_channel()
         self._make_product('T-STK')
         resp, status, _ = service_stock(self.env, ch.code, ch.api_key, 'T-STK')
@@ -202,7 +202,9 @@ class ChannelP0Case(TransactionCase):
         resp, status, _ = service_stock(self.env, ch.code, 'bad', 'T-STK')
         self.assertEqual(status, 401, resp)
         resp, status, _ = service_stock(self.env, ch.code, ch.api_key, 'NOPE')
-        self.assertEqual((status, resp['data']['qty']), (200, 0.0))
+        self.assertEqual(status, 404, resp)
+        self.assertEqual(resp['error']['code'], 'unknown_sku')
+        self.assertFalse(resp['success'])
 
     def test_rate_limit_and_recovery(self):
         ch = self._make_channel(rate_limit=2, rate_window=3600)

@@ -29,6 +29,7 @@ STATUS_FOR_CODE = {
     'rate_limited': 429,
     'create_failed': 500,
     'not_found': 404,
+    'unknown_sku': 404,
     'forbidden': 403,
 }
 
@@ -243,7 +244,12 @@ def service_stock(env, channel_code, api_key, sku):
     info['ref'] = sku
     if _rate_limited(env, channel):
         return (*_fail('rate_limited', _('Rate limit exceeded, retry later.'), True), info)
-    qty = env['product.product'].sudo()._channel_free_qty(channel, sku)
+    Product = env['product.product'].sudo()
+    product, resolved = Product._channel_lookup(channel, sku)
+    if not resolved:
+        # Never report 0 for an unknown SKU: shops would zero their local stock.
+        return (*_fail('unknown_sku', _('SKU not found: %s') % sku, False), info)
+    qty = Product._channel_free_qty(channel, sku, product=product)
     return ({'success': True, 'data': {'sku': sku, 'qty': qty}}, 200, info)
 
 

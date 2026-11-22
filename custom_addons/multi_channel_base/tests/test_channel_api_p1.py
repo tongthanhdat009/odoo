@@ -145,6 +145,20 @@ class ChannelP1Case(TransactionCase):
         resp_b, _, _ = service_stock(self.env, ch_b.code, ch_b.api_key, 'ST-1')
         self.assertEqual(resp_b['data']['qty'], 0.0)  # other company sees nothing
 
+    def test_stock_mapped_sku_ok_unknown_sku_404(self):
+        ch = self._make_channel()
+        prod = self._make_product('STX-1')
+        self._map(ch, prod, 'EXT-STX')
+        loc = self.env.ref('stock.stock_location_stock')
+        self.env['stock.quant']._update_available_quantity(prod, loc, 5.0)
+        resp, status, _ = service_stock(self.env, ch.code, ch.api_key, 'EXT-STX')
+        self.assertEqual(status, 200, resp)
+        self.assertEqual(resp['data'], {'sku': 'EXT-STX', 'qty': 5.0})
+        resp, status, _ = service_stock(self.env, ch.code, ch.api_key, 'NOPE-STX')
+        self.assertEqual(status, 404, resp)
+        self.assertEqual(resp['error']['code'], 'unknown_sku')
+        self.assertFalse(resp['success'])
+
     # --- CSV import ---
 
     def _import_wizard(self, ch, rows):

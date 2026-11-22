@@ -47,6 +47,7 @@ kèm `X-Request-Id` header và `request_id` trong body.
 | 401 | auth | false | sai/thiếu channel key, key bị thu hồi (`active=false`) |
 | 400 | bad_request | false | thiếu/sai kiểu field, body không phải JSON |
 | 422 | validation | false | payment_method lạ, SKU lạ, qty/price không hợp lệ |
+| 404 | unknown_sku | false | stock pull: SKU không có map/default_code, không ghi đè tồn kho |
 | 409 | conflict | false | cùng key, payload khác |
 | 429 | rate_limited | true | quá `rate_limit`/`rate_window` của channel |
 | 500 | create_failed | true | lỗi nội bộ, retry sau |
@@ -56,6 +57,7 @@ kèm `X-Request-Id` header và `request_id` trong body.
 `GET /api/channel/stock/<sku>?channel_code=wibu` + header key.
 
 Res: `{"success": true, "data": {"sku": "FIG-001", "qty": 12}}`
+SKU lạ → `404 unknown_sku`; shop giữ tồn kho cũ, không ghi về 0.
 
 Shop cache + cron 5p. Odoo down → fail-open, giữ bán, retry sau.
 

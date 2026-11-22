@@ -154,10 +154,19 @@ class ProductProductChannel(models.Model):
             return mapping.product_id
         return self.sudo().search([('default_code', '=', sku)], limit=1)
 
-    def _channel_free_qty(self, channel, sku):
-        """Available-to-sell for one SKU: on-hand minus reserved (free_qty),
-        scoped to the channel company. Incoming/forecast stock excluded."""
+    def _channel_lookup(self, channel, sku):
+        """Return (product_or_None, resolved) for one SKU on this channel.
+        Resolved is False only when neither a map nor a default_code matched,
+        so callers can refuse to treat an unknown SKU as zero stock."""
         product = self._channel_resolve(channel, sku)
+        return product, bool(product)
+
+    def _channel_free_qty(self, channel, sku, product=None):
+        """Available-to-sell for one SKU: on-hand minus reserved (free_qty),
+        scoped to the channel company. Incoming/forecast stock excluded.
+        Pass product from _channel_lookup to skip a second resolution."""
+        if product is None:
+            product = self._channel_resolve(channel, sku)
         if not product:
             return 0.0
         product = product.with_company(channel.company_id)
