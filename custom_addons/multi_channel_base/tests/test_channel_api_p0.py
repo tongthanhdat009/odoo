@@ -248,6 +248,29 @@ class ChannelP0Case(TransactionCase):
         ch_a = self._make_channel('t_compa')  # default: main company
         self.assertNotIn(ch_a, visible)
 
+    def test_push_other_company_product(self):
+        """Order push builds the SO in the channel's company, so a product
+        exclusive to that company passes the multi-company line constraint."""
+        comp_b = self.env['res.company'].create({'name': 'MC-Other'})
+        ch_b = self._make_channel('t_otherco', company_id=comp_b.id)
+        prod = self._make_product('T-OTHERCO')
+        prod.product_tmpl_id.company_id = comp_b  # exclusive to comp_b
+        # API worker: non-superuser restricted to the main company, as in prod.
+        user = self.env['res.users'].create({
+            'name': 'MC API user', 'login': 'mc_api_user',
+            'company_id': self.env.company.id,
+            'company_ids': [(6, 0, [self.env.company.id])],
+            'group_ids': [(6, 0, [self.env.ref('base.group_user').id])],
+        })
+        env_main = self.env(user=user)
+        body = _payload('MC-1', items=[{'sku': 'T-OTHERCO', 'qty': 1, 'price_vnd': 1000}])
+        resp, status, _ = service_order_push(env_main, ch_b.code, ch_b.api_key, body)
+        self.assertEqual(status, 201, resp)
+        order = env_main['sale.order'].sudo().search(
+            [('channel_id', '=', ch_b.id), ('external_id', '=', 'MC-1')], limit=1)
+        self.assertTrue(order)
+        self.assertEqual(order.company_id, comp_b)
+
 
 class TestConcurrentPush(HttpCase):
     """Two HTTP clients, one (channel, external_id): exactly one order wins.

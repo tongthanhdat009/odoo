@@ -101,7 +101,10 @@ class SaleOrderChannel(models.Model):
         return product, qty, price
 
     def _channel_create_order(self, channel, external_id, items, customer, payment_method, note=''):
-        Partner = self.env['res.partner'].sudo()
+        # Build the whole order in the channel's company: the product/line
+        # company check compares against env.companies, not the order company.
+        order_env = self.sudo().with_company(channel.company_id)
+        Partner = order_env.env['res.partner']
         if payment_method not in PAYMENT_METHOD_CODES or payment_method == 'unknown':
             raise UserError(_('Invalid payment_method: %r', payment_method))
         if not isinstance(customer, dict):
@@ -121,7 +124,7 @@ class SaleOrderChannel(models.Model):
             })
         lines = []
         for it in items:
-            product, qty, price = self._channel_validate_item(channel, it)
+            product, qty, price = order_env._channel_validate_item(channel, it)
             lines.append(Command.create({
                 'product_id': product.id,
                 'product_uom_qty': qty,
@@ -129,7 +132,7 @@ class SaleOrderChannel(models.Model):
             }))
         # P0: order stays a draft quotation. No confirm, no delivery, no invoice.
         # `note` carries the shopper free-text note only, never payment data.
-        return self.sudo().create({
+        return order_env.create({
             'partner_id': partner.id,
             'company_id': channel.company_id.id,
             'channel_id': channel.id,
