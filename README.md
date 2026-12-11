@@ -1,37 +1,21 @@
-# Odoo
+# Odoo Multi-Channel & AI Gateway
 
-[![Build Status](https://runbot.odoo.com/runbot/badge/flat/1/master.svg)](https://runbot.odoo.com/runbot)
-[![Tech Doc](https://img.shields.io/badge/master-docs-875A7B.svg?style=flat&colorA=8F8F8F)](https://www.odoo.com/documentation/master)
-[![Help](https://img.shields.io/badge/master-help-875A7B.svg?style=flat&colorA=8F8F8F)](https://www.odoo.com/forum/help-1)
-[![Nightly Builds](https://img.shields.io/badge/master-nightly-875A7B.svg?style=flat&colorA=8F8F8F)](https://nightly.odoo.com/)
+Odoo fork extending ERP workflows with a multi-channel e-commerce sync module and a FastAPI AI Gateway.
 
-Odoo is a suite of web based open source business apps.
+Live demo: https://odoo.jadt.io.vn/
 
-The main Odoo Apps include an [Open Source CRM](https://www.odoo.com/page/crm),
-[Website Builder](https://www.odoo.com/app/website),
-[eCommerce](https://www.odoo.com/app/ecommerce),
-[Warehouse Management](https://www.odoo.com/app/inventory),
-[Project Management](https://www.odoo.com/app/project),
-[Billing &amp; Accounting](https://www.odoo.com/app/accounting),
-[Point of Sale](https://www.odoo.com/app/point-of-sale-shop),
-[Human Resources](https://www.odoo.com/app/employees),
-[Marketing](https://www.odoo.com/app/social-marketing),
-[Manufacturing](https://www.odoo.com/app/manufacturing),
-[...](https://www.odoo.com/)
+## Architecture
 
-Odoo Apps can be used as stand-alone applications, but they also integrate seamlessly so you get
-a full-featured [Open Source ERP](https://www.odoo.com) when you install several Apps.
+- **`custom_addons/multi_channel_base`** — Odoo as source of truth for catalog/stock sync, async job queue (`confirm`, `invoice`, `refund`, `return`, `payment`), HMAC-signed 2-way webhooks (`channel.webhook.event`), dead-letter queue, reconciliation, and 90-day audit logs.
+- **`ai_gateway`** — FastAPI service connecting OpenAI-compatible LLMs to 5 allowlisted Odoo tools via the channel API (no direct DB writes), backed by 100+ unit and agent evaluation tests.
 
-## Getting started with Odoo
+## Quick Start (AI Gateway)
 
-For a standard installation please follow the [Setup instructions](https://www.odoo.com/documentation/master/administration/install/install.html)
-from the documentation.
+```bash
+# Run offline unit + agent eval tests
+ai_gateway/.venv/bin/python -m pytest ai_gateway/tests/ -q
 
-To learn the software, we recommend the [Odoo eLearning](https://www.odoo.com/slides),
-or [Scale-up, the business game](https://www.odoo.com/page/scale-up-business-game).
-Developers can start with [the developer tutorials](https://www.odoo.com/documentation/master/developer/howtos.html).
-
-## Security
-
-If you believe you have found a security issue, check our [Responsible Disclosure page](https://www.odoo.com/security-report)
-for details and get in touch with us via email.
+# Run gateway service
+ODOO_BASE_URL=http://odoo:8069 ODOO_API_KEY=<channel_key> \
+GATEWAY_API_KEY=<local_key> ai_gateway/.venv/bin/python -m uvicorn ai_gateway.app:app
+```
