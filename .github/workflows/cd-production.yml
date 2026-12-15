@@ -40,7 +40,22 @@ jobs:
                 umask 077
                 mkdir -p "$HOME/.local/state/odoo-prod"
                 snapshot="$HOME/.local/state/odoo-prod/pre-jadt-$(git rev-parse HEAD)-${{ github.run_id }}-${{ github.run_attempt }}.zip"
-                .venv-prod/bin/python odoo-bin db -c odoo-prod.conf dump odoo_prod "$snapshot"
+                pg_bin=$(mktemp -d)
+                trap 'rm -f "$pg_bin/pg_dump" && rmdir "$pg_bin"' EXIT
+                cat > "$pg_bin/pg_dump" <<'SH'
+            #!/bin/sh
+            set -eu
+            test "$PGHOST" = 127.0.0.1
+            test "$1" = --no-owner
+            test "$3" = odoo_prod
+            case "$2" in --file=/*/dump.sql) ;; *) exit 1 ;; esac
+            container=$(docker ps -q --filter "publish=$PGPORT")
+            docker port "$container" 5432/tcp | grep -Fx -e "0.0.0.0:$PGPORT" -e "127.0.0.1:$PGPORT" >/dev/null
+            exec docker exec -e PGUSER -e PGPASSWORD -e PGSSLMODE "$container" \
+              pg_dump -h 127.0.0.1 --no-owner "$3" > "${2#--file=}"
+            SH
+                chmod 700 "$pg_bin/pg_dump"
+                .venv-prod/bin/python odoo-bin db -c odoo-prod.conf --pg_path "$pg_bin" dump odoo_prod "$snapshot"
                 .venv-prod/bin/python - "$snapshot" <<'PY'
             import sys
             import zipfile
