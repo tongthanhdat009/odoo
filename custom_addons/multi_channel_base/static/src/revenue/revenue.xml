@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="multi_channel_base.ShopRevenue">
+        <div class="mc-revenue o_action overflow-auto" t-att-aria-busy="state.busy">
+            <main>
+                <header>
+                    <h1>Doanh thu đa kênh</h1>
+                    <div class="mc-tools">
+                        <select t-if="multiple" class="form-select" aria-label="Công ty"
+                                t-on-change="ev => this.reload(state.days, ev.target.value === 'all')">
+                            <option value="all">Tất cả công ty được phép</option>
+                            <option value="active">Công ty đang chọn</option>
+                        </select>
+                        <select class="form-select mc-days" aria-label="Thời gian theo ngày đặt"
+                                t-on-change="ev => this.reload(+ev.target.value)">
+                            <option value="0">Toàn bộ lịch sử</option>
+                            <option value="7">7 ngày qua</option>
+                            <option value="30">30 ngày qua</option>
+                            <option value="90">90 ngày qua</option>
+                            <option value="365">365 ngày qua</option>
+                        </select>
+                        <button class="btn btn-secondary" t-on-click="() => this.reload()" t-att-disabled="state.busy" title="Tải lại" aria-label="Tải lại">
+                            <i t-att-class="state.busy ? 'fa fa-spinner fa-spin' : 'fa fa-refresh'"/>
+                        </button>
+                    </div>
+                </header>
+                <section class="mc-summary">
+                    <div>
+                        <div>Thực thu theo ngày đặt</div>
+                        <strong t-esc="money(state.total.net)"/>
+                        <button class="mc-details" t-on-click="() => this.details()">Xem <t t-esc="state.total.count"/> đơn <i class="fa fa-angle-right"/></button>
+                    </div>
+                    <dl>
+                        <div><dt>Đã thu</dt><dd t-esc="money(state.total.paid)"/></div>
+                        <div><dt>Đã hoàn</dt><dd t-esc="money(state.total.refunded)"/></div>
+                        <div><dt>Giảm giá</dt><dd t-esc="money(state.total.discount)"/></div>
+                        <div><dt>Dịch vụ và vận chuyển</dt><dd t-esc="money(state.total.services)"/></div>
+                    </dl>
+                </section>
+                <p t-if="multiple and state.all and state.data.shops.length" class="mt-2 text-muted">
+                    Khi mở chi tiết, Odoo sẽ chọn thêm công ty của shop tương ứng.
+                </p>
+                <p t-if="!state.data.shops.length" class="mt-4">Chưa có kênh bán hàng bằng VND trong các công ty đang xem.</p>
+                <t t-else="">
+                    <h2>Đối soát theo shop</h2>
+                    <div class="mc-grid">
+                        <article t-foreach="state.data.shops" t-as="shop" t-key="shop.id">
+                            <header>
+                                <h3 t-esc="shop.name"/>
+                                <button class="btn btn-link" t-on-click="() => this.details(shop)"><t t-esc="shop.count"/> đơn <i class="fa fa-angle-right"/></button>
+                            </header>
+                            <strong t-esc="money(shop.net)"/>
+                            <div class="mc-bar" aria-hidden="true">
+                                <div t-att-style="'width:' + shop.share + '%'"/>
+                            </div>
+                            <dl>
+                                <div><dt>Đã thu</dt><dd t-esc="money(shop.paid)"/></div>
+                                <div><dt>Đã hoàn</dt><dd t-esc="money(shop.refunded)"/></div>
+                                <div><dt>Khớp chứng từ</dt><dd><t t-esc="shop.matched"/> đơn</dd></div>
+                                <div><dt>Thu một phần</dt><dd><t t-esc="shop.deposit"/> đơn</dd></div>
+                                <div><dt>Chưa thu</dt><dd><t t-esc="shop.pending"/> đơn</dd></div>
+                            </dl>
+                            <div class="mc-status">
+                                <div t-att-class="{'mc-warning': shop.stale or shop.error}">
+                                    Đơn hàng · <t t-esc="timestamp(shop.last)"/>
+                                </div>
+                                <div t-if="shop.stock_enabled" t-att-class="{'mc-warning': shop.stock_stale}">
+                                    Tồn kho · <t t-esc="timestamp(shop.last_stock)"/>
+                                </div>
+                                <div t-if="shop.in_progress">Đang đồng bộ lịch sử</div>
+                                <div t-if="shop.error" class="mc-warning" role="alert" t-esc="shop.error"/>
+                                <div t-if="shop.last and shop.stale">Dữ liệu đơn đã quá 20 phút</div>
+                                <div t-if="shop.last_stock and shop.stock_stale">Dữ liệu tồn đã quá 20 phút</div>
+                            </div>
+                            <button t-foreach="alerts(shop)" t-as="issue" t-key="issue.key" class="mc-issue"
+                                    t-on-click="() => this.details(shop, issue)">
+                                <span t-esc="issue.label"/><i class="fa fa-angle-right"/>
+                            </button>
+                        </article>
+                    </div>
+                </t>
+            </main>
+        </div>
+    </t>
+</templates>

@@ -221,7 +221,7 @@ def service_order_push(env, channel_code, api_key, body):
         _logger.exception('order_push failed %s/%s', channel_code, external_id)
         _record_error(_('Internal error'))
         return (*_fail('create_failed', _('Internal error, retry later.'), True), info)
-    if channel.auto_invoice:
+    if channel.auto_invoice and channel.code != 'airline':
         from odoo.addons.multi_channel_base.models.channel_job import ChannelSyncJob
         allowed, _suggestion_id = _check_confirm_approval(env, channel, order)
         if allowed:
@@ -259,7 +259,8 @@ def service_stock(env, channel_code, api_key, sku, *, report=None):
         if not valid_qty:
             return (*_fail('bad_request', _('shop_qty must be a non-negative number.')), info)
         try:
-            data = env['channel.sync.alert'].sudo()._record_stock_check(channel, sku, product, shop_qty)
+            data = env['channel.sync.alert'].sudo()._record_stock_check(
+                channel, sku, product, shop_qty, from_shop=True)
         except UserError as exc:
             return (*_fail('conflict', str(exc), True), info)
         return ({'success': True, 'data': data}, 200, info)

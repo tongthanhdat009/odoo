@@ -158,6 +158,37 @@ class TestChannelOps(HttpCase):
         self._request('wibu', '/api/channel/stock/P6-onlinemarket', status=404)
         self._request('wibu', '/api/v1/channel/product/P6-onlinemarket', status=404)
 
+    def test_airline_draft_with_unmapped_flight_and_service(self):
+        channel = self.channels['airline']
+        channel.write({'auto_invoice': True, 'shop_prices_included': True,
+                       'airline_service_id': self.products['airline'].id})
+        self._request('airline', '/api/v1/channel/order_push', {
+            'external_id': 'PNR-QA', 'payment_method': 'internal',
+            'items': [{'sku': 'FLIGHT-45-2', 'qty': 1, 'price_vnd': 830000},
+                      {'sku': 'SVC-52', 'qty': 2, 'price_vnd': 130000}],
+        }, status=201)
+        order = channel.order_log_ids.sale_order_id
+        self.assertEqual(order.amount_total, 1090000)
+        self.assertEqual(order.state, 'draft')
+        self.assertIn('SVC-52', order.order_line[1].name)
+        self.assertFalse(channel.sync_job_ids)
+
+    def test_inclusive_vnd_preserves_tax_and_collected_total(self):
+        channel = self.channels['wibu']
+        channel.shop_prices_included = True
+        company = channel.company_id
+        tax = self.env['account.tax'].with_company(company).create({
+            'name': 'Shop VAT', 'amount': 15, 'company_id': company.id, 'type_tax_use': 'sale',
+        })
+        self.products['wibu'].taxes_id = tax
+        self._request('wibu', '/api/v1/channel/order_push', {
+            'external_id': 'WB-TAX', 'payment_method': 'cod',
+            'items': [{'sku': 'FIG-001', 'qty': 2, 'price_vnd': 115000}],
+        }, status=201)
+        order = channel.order_log_ids.sale_order_id
+        self.assertEqual(order.amount_total, 230000)
+        self.assertEqual(order.amount_tax, 30000)
+
     def test_stock_mismatch_recheck_and_resolution(self):
         channel = self.channels['wibu']
         url = '/api/v1/channel/stock_check'
@@ -169,7 +200,7 @@ class TestChannelOps(HttpCase):
         self.assertFalse(self._issues(channel, 'stock_mismatch_count'))
         for _ in range(2):
             self.assertEqual(self._request('wibu', url, report)['data'],
-                             dict(report, qty=12, mismatch=True))
+                             dict(report, qty=12, mismatch=True, apply_allowed=False))
         alert = self._issues(channel, 'stock_mismatch_count')
         self.assertEqual(len(alert), 1)
         self.assertEqual((alert.shop_qty, alert.odoo_qty), (8, 12))
@@ -184,6 +215,28 @@ class TestChannelOps(HttpCase):
         self._request('wibu', url, dict(report, shop_qty=0))
         self.assertEqual(alert.state, 'new')
         self.assertEqual(self._issues(channel, 'stock_mismatch_count'), alert)
+
+    def test_stock_apply_requires_shop_baseline_and_no_local_change(self):
+        def check(qty):
+            return self._request('wibu', '/api/v1/channel/stock_check', {
+                'sku': 'FIG-001', 'shop_qty': qty,
+            })['data']['apply_allowed']
+
+        self.assertFalse(check(3))
+        channel = self.channels['wibu']
+        self.env['channel.stock.check'].create({
+            'channel_id': channel.id, 'sku': 'FIG-001', 'shop_qty': 10,
+        }).action_compare()
+        self.assertFalse(check(3))
+        self.assertTrue(check(10))
+        self.assertFalse(check(9))
+        company = channel.company_id
+        warehouse = self.env['stock.warehouse'].search([('company_id', '=', company.id)], limit=1)
+        self.env['stock.quant'].with_company(company)._update_available_quantity(
+            self.products['wibu'], warehouse.lot_stock_id, 5)
+        self.assertTrue(check(10))
+        self.assertTrue(check(15))
+        self.assertFalse(check(10))
 
     def test_failed_order_retry_and_company_rules(self):
         channel = self.channels['wibu']

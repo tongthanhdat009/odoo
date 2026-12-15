@@ -23,7 +23,8 @@ class SaleChannel(models.Model):
 
     code = fields.Char(required=True, index=True, help='e.g. wibu, onlinemarket, airline')
     name = fields.Char(required=True)
-    api_key = fields.Char(required=True, copy=False, default=lambda self: secrets.token_hex(16))
+    api_key = fields.Char(required=True, copy=False, default=lambda self: secrets.token_hex(16),
+                          groups='base.group_system')
     active = fields.Boolean(
         default=True, help='Uncheck to revoke API access immediately.')
     company_id = fields.Many2one(
@@ -52,6 +53,10 @@ class SaleChannel(models.Model):
     auto_invoice = fields.Boolean(
         default=False,
         help='Paid pushes auto-run confirm, create invoice plus post, register payment.')
+    shop_prices_included = fields.Boolean(string='Giá shop đã gồm thuế', default=False, groups='base.group_system')
+    airline_service_id = fields.Many2one(
+        'product.product', string='Dịch vụ vé và tiện ích Airline', groups='base.group_system',
+        domain="[('type', '=', 'service'), ('company_id', '=', company_id)]")
     order_log_ids = fields.One2many('channel.order.log', 'channel_id')
     sync_job_ids = fields.One2many('channel.sync.job', 'channel_id')
     sync_alert_ids = fields.One2many('channel.sync.alert', 'channel_id')
@@ -91,6 +96,14 @@ class SaleChannel(models.Model):
         for rec in self:
             rec.api_key = secrets.token_hex(16)
 
+    @api.constrains('company_id', 'airline_service_id', 'code')
+    def _check_airline_service(self):
+        for channel in self:
+            service = channel.sudo().airline_service_id
+            if service and (channel.code != 'airline' or service.type != 'service'
+                            or service.company_id != channel.company_id):
+                raise ValidationError(_('Chọn sản phẩm dịch vụ thuộc công ty Airline.'))
+
     def _channel_default_journal(self):
         """Company-scoped bank/cash journal for ordinary reconciliation.
         Never auto-creates VNPay/bank online journals."""
@@ -123,6 +136,14 @@ class ChannelProductMap(models.Model):
     channel_id = fields.Many2one(comodel_name='sale.channel', required=True, ondelete='cascade')
     product_id = fields.Many2one(comodel_name='product.product', required=True, ondelete='cascade')
     external_sku = fields.Char(required=True, index=True)
+    stock_verified = fields.Boolean(readonly=True, copy=False, groups='base.group_system')
+    verified_qty = fields.Float(readonly=True, copy=False, groups='base.group_system')
+
+    def write(self, vals):
+        if {'channel_id', 'product_id', 'external_sku'} & vals.keys():
+            self.check_access('write')
+            self.sudo().write({'stock_verified': False, 'verified_qty': 0})
+        return super().write(vals)
 
     _channel_sku_uniq = models.Constraint(
         'unique(channel_id, external_sku)', 'External SKU must be unique per channel.')

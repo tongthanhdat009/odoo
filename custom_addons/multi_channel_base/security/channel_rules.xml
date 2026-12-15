@@ -58,4 +58,9 @@
         <field name="domain_force">[('channel_id.company_id', 'in', company_ids)]</field>
         <field name="groups" eval="[(4, ref('base.group_user'))]"/>
     </record>
+    <record id="rule_shop_order_company" model="ir.rule">
+        <field name="name">Shop orders by company</field>
+        <field name="model_id" ref="model_channel_shop_order"/>
+        <field name="domain_force">[('company_id', 'in', company_ids), ('channel_id.company_id', 'in', company_ids)]</field>
+    </record>
 </odoo>

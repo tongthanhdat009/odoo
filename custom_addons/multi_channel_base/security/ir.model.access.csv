@@ -12,3 +12,4 @@ access_channel_ai_suggestion_user,channel.ai.suggestion user,multi_channel_base.
 access_channel_agent_trace_user,channel.agent.trace user,multi_channel_base.model_channel_agent_trace,base.group_user,1,1,0,0
 access_channel_payment_reconcile_user,channel.payment.reconcile user,multi_channel_base.model_channel_payment_reconcile,base.group_user,1,1,1,0
 access_channel_webhook_event_user,channel.webhook.event user,multi_channel_base.model_channel_webhook_event,base.group_user,1,1,1,0
+access_shop_order_manager,channel.shop.order manager,model_channel_shop_order,sales_team.group_sale_manager,1,0,0,0

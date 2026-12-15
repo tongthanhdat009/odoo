@@ -73,16 +73,30 @@ Gửi tồn khả dụng của shop theo đơn vị tính của SKU.
 Odoo so sánh với `free_qty` của công ty quản lý kênh tại thời điểm nhận báo cáo.
 
 ```json
-{"success": true, "data": {"sku": "FIG-001", "shop_qty": 8, "qty": 12, "mismatch": true}}
+{"success": true, "data": {"sku": "FIG-001", "shop_qty": 8, "qty": 12, "mismatch": true, "apply_allowed": false}}
 ```
 
 Mỗi cặp kênh và SKU có tối đa một cảnh báo lệch tồn. Báo cáo khớp số lượng
 đóng cảnh báo. Báo cáo lệch tiếp theo mở lại cảnh báo. Thao tác này chỉ ghi
 kết quả so sánh. SKU lạ trả về `404 unknown_sku`. Airline tắt quyền `stock`.
 
-WibuStore và OnlineMarket hiện chỉ gọi GET để lấy tồn. Khi shop chưa gửi
-báo cáo, vào **Sales → Channel Ops → Overview → Compare Stock** để nhập số
-lượng thủ công. Số trên thẻ kênh đếm các cảnh báo đang mở.
+WibuStore và OnlineMarket chỉ ghi khi `apply_allowed` là boolean `true`.
+Odoo ghi nhận mốc tồn cho từng ánh xạ khi shop gửi đúng số khả dụng.
+Nếu tồn tại shop đổi khác mốc đó thì cần khớp lại. Thao tác Compare Stock
+thủ công chỉ đối chiếu số lượng. Đổi ánh xạ sẽ đặt lại mốc.
+
+### Đối soát lịch sử
+
+Mỗi shop cung cấp `GET /api/internal/odoo/snapshots?after=0&limit=100` với
+`X-Channel-Key` riêng cho kênh. Đặt URL đầy đủ tại `channel.report_url.<code>`.
+Mỗi trang gồm `items` tăng dần theo ID nguồn lớn hơn `after` và `has_more`.
+Mỗi đơn mang `id`, `external_id`, `ordered_at` có múi giờ, `status`,
+`payment_method`, `transaction_id` và số nguyên VND cho `gross`, `discount`,
+`services`, `paid`, `refunded`. Thực thu bằng `paid - refunded`.
+Odoo đọc lại từ đầu sau mỗi vòng để cập nhật hoàn tiền và hủy đơn cũ.
+Lịch sử chỉ cập nhật báo cáo **Sales → Channel Ops → Doanh thu đa kênh**.
+Đơn phát sinh qua `order_push` dùng cấu hình `auto_invoice` của kênh.
+Bật `shop_prices_included` với đơn gửi giá cuối cùng đã gồm thuế.
 
 ## 3. Catalog read-only (shop pull)
 

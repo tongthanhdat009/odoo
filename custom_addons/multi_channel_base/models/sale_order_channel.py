@@ -1,5 +1,8 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
+import math
+import re
+
 from odoo import _, fields, models
 from odoo.exceptions import UserError
 from odoo.fields import Command
@@ -85,17 +88,21 @@ class SaleOrderChannel(models.Model):
             raise UserError(_('Item SKU is required: %r', item))
         try:
             qty = float(item.get('qty', 1))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise UserError(_('Invalid qty for SKU %s: %r', sku, item.get('qty')))
-        if qty <= 0:
+        if not math.isfinite(qty) or qty <= 0 or isinstance(item.get('qty'), bool):
             raise UserError(_('Qty must be > 0 for SKU %s: %r', sku, item.get('qty')))
         try:
             price = float(item.get('price_vnd', 0))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise UserError(_('Invalid price_vnd for SKU %s: %r', sku, item.get('price_vnd')))
-        if price < 0:
+        if price < 0 or not math.isfinite(price * qty) or isinstance(item.get('price_vnd'), bool):
             raise UserError(_('price_vnd must be >= 0 for SKU %s: %r', sku, item.get('price_vnd')))
         product = self.env['product.product'].sudo()._channel_resolve(channel, sku)
+        if not product and channel.code == 'airline' and re.fullmatch(r'(?:FLIGHT-[0-9]+-[0-9]+|SVC-[0-9]+)', sku):
+            service = channel.airline_service_id
+            if service.active and service.type == 'service' and service.company_id == channel.company_id:
+                product = service
         if not product:
             raise UserError(_('Unknown SKU: %s', sku))
         return product, qty, price
@@ -125,16 +132,19 @@ class SaleOrderChannel(models.Model):
                 'phone': phone or False,
             })
         lines = []
+        collected = 0
         for it in items:
             product, qty, price = order_env._channel_validate_item(channel, it)
-            lines.append(Command.create({
+            collected += qty * price
+            line = {
                 'product_id': product.id,
                 'product_uom_qty': qty,
                 'price_unit': price,
-            }))
-        # P0: order stays a draft quotation. No confirm, no delivery, no invoice.
-        # `note` carries the shopper free-text note only, never payment data.
-        return order_env.create({
+            }
+            if product == channel.airline_service_id:
+                line['name'] = f"{product.name} · {it['sku']}"
+            lines.append(Command.create(line))
+        order = order_env.create({
             'partner_id': partner.id,
             'company_id': channel.company_id.id,
             'channel_id': channel.id,
@@ -145,6 +155,24 @@ class SaleOrderChannel(models.Model):
             'order_line': lines,
             'note': note or False,
         })
+        if channel.shop_prices_included:
+            order._channel_apply_collected_total(collected)
+        return order
+
+    def _channel_apply_collected_total(self, collected):
+        self.ensure_one()
+        for line in self.order_line:
+            taxes = line.tax_ids
+            if not taxes or all(taxes.mapped('price_include')):
+                continue
+            details = taxes._get_tax_details(
+                line.price_unit, line.product_uom_qty, special_mode='total_included',
+                rounding_method='round_globally', product=line.product_id, product_uom=line.product_uom_id,
+            )
+            included = sum(tax['tax_amount'] for tax in details['taxes_data'] if tax['tax'].price_include)
+            line.price_unit = (details['total_excluded'] + included) / line.product_uom_qty
+        if self.currency_id.name != 'VND' or self.currency_id.compare_amounts(self.amount_total, collected):
+            raise UserError(_('Tổng đơn sau thuế khác số tiền shop gửi. Kiểm tra thuế và làm tròn.'))
 
 
 class ProductProductChannel(models.Model):

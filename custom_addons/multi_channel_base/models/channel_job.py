@@ -341,12 +341,11 @@ class ChannelSyncJob(models.Model):
         reason = (payload.get('reason') or '')[:500]
         if not invoice_name:
             raise UserError(_('create_refund needs invoice.'))
-        invoice = self.env['account.move'].sudo().search([
-            ('name', '=', invoice_name),
-            ('company_id', '=', self.channel_id.company_id.id),
-            ('move_type', '=', 'out_invoice'),
-        ], limit=1)
-        if not invoice:
+        order = self._find_order()
+        invoice = order.invoice_ids.filtered(
+            lambda move: move.name == invoice_name and move.move_type == 'out_invoice'
+            and move.company_id == self.channel_id.company_id)
+        if len(invoice) != 1 or invoice.invoice_line_ids.sale_line_ids.order_id != order:
             raise UserError(_('Invoice not found: %s') % invoice_name)
         if invoice.state != 'posted':
             raise UserError(_('Only posted invoices can be refunded: %s.') % invoice_name)

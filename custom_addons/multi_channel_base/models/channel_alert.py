@@ -4,7 +4,6 @@ from psycopg2 import IntegrityError
 
 from odoo import _, api, fields, models
 from odoo.exceptions import UserError
-from odoo.tools import float_compare
 
 
 class ChannelSyncAlert(models.Model):
@@ -31,9 +30,19 @@ class ChannelSyncAlert(models.Model):
         'unique(channel_id, kind, ref)', 'Alert already open for this reference.')
 
     @api.model
-    def _record_stock_check(self, channel, sku, product, shop_qty):
+    def _record_stock_check(self, channel, sku, product, shop_qty, *, from_shop=False):
+        mapping = self.env['channel.product.map']
+        if from_shop:
+            mapping = mapping.search([
+                ('channel_id', '=', channel.id), ('external_sku', '=', sku), ('product_id', '=', product.id),
+            ], limit=1)
+            if mapping and not mapping.try_lock_for_update():
+                raise UserError(_('A concurrent stock report was recorded. Please retry.'))
         odoo_qty = product._channel_free_qty(channel, sku, product)
-        mismatch = bool(float_compare(shop_qty, odoo_qty, precision_rounding=product.uom_id.rounding))
+        mismatch = shop_qty != odoo_qty
+        if mapping and not mismatch and (not mapping.stock_verified or mapping.verified_qty != shop_qty):
+            mapping.write({'stock_verified': True, 'verified_qty': shop_qty})
+        apply_allowed = bool(mapping and mapping.stock_verified and mapping.verified_qty == shop_qty)
         alert = self.search([
             ('channel_id', '=', channel.id), ('kind', '=', 'stock_mismatch'), ('ref', '=', sku),
         ], limit=1)
@@ -50,7 +59,8 @@ class ChannelSyncAlert(models.Model):
                     self.create(dict(values, channel_id=channel.id, kind='stock_mismatch', ref=sku))
             except IntegrityError:
                 raise UserError(_('A concurrent stock report was recorded. Please retry.'))
-        return {'sku': sku, 'qty': odoo_qty, 'shop_qty': shop_qty, 'mismatch': mismatch}
+        return {'sku': sku, 'qty': odoo_qty, 'shop_qty': shop_qty, 'mismatch': mismatch,
+                'apply_allowed': apply_allowed}
 
     def _cron_missing_map_alerts(self, since_hours=24):
         """Scan recent failed pushes for unknown SKUs and open one alert per

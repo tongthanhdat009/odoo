@@ -17,9 +17,13 @@ push orders in, pull stock out. Odoo owns product/stock/accounting.
         'data/channel_cron.xml',
         'views/sale_channel_views.xml',
         'views/channel_ops_views.xml',
+        'views/shop_report_views.xml',
         'views/discuss_bot_views.xml',
         'wizard/channel_map_import_views.xml',
     ],
+    'assets': {
+        'web.assets_backend': ['multi_channel_base/static/src/revenue/*'],
+    },
     'installable': True,
     'application': False,
     'author': 'Custom',

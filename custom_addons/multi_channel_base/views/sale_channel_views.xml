@@ -40,13 +40,15 @@
                         <field name="rate_window"/>
                         <field name="agent_approve_over"/>
                         <field name="auto_invoice"/>
+                        <field name="shop_prices_included"/>
+                        <field name="airline_service_id" invisible="code != 'airline'"/>
                     </group>
                     <group string="Shop webhooks (Odoo -&gt; shop)">
                         <field name="webhook_url"/>
                         <field name="webhook_secret" readonly="1"/>
                         <field name="catalog_poll_minutes"/>
                     </group>
-                    <button name="action_regenerate_key" string="Regenerate Key" type="object"/>
+                    <button name="action_regenerate_key" string="Regenerate Key" type="object" groups="base.group_system"/>
                     <button name="action_regenerate_webhook_secret" string="Regenerate Webhook Secret" type="object"/>
                 </sheet>
             </form>

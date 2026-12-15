@@ -13,3 +13,4 @@ from . import channel_trace
 from . import channel_reconcile
 from . import channel_discuss_bot
 from . import mail_bot
+from . import shop_report
