@@ -16,6 +16,7 @@ _NOTICES = {
     'overdue': 'Quá hạn phản hồi',
 }
 _STAFF_NOTICES = {'assignment', 'customer_reply', 'overdue'}
+_INBOX_ERROR = 'Không thể thông báo vào hộp thư của người phụ trách.'
 _MAIL_STATES = {
     'outgoing': 'Đang chờ gửi', 'sent': 'Đã gửi', 'exception': 'Gửi lỗi',
     'cancel': 'Đã hủy', 'received': 'Đã nhận',
@@ -27,23 +28,50 @@ class MailMail(models.Model):
 
     jadt_request_id = fields.Many2one('jadt.request', copy=False, index='btree_not_null')
     jadt_notice = fields.Selection(list(_NOTICES.items()), copy=False)
+    jadt_assignee_id = fields.Many2one('res.users', copy=False)
 
-    def _is_stale_request_notice(self):
-        if not self.jadt_notice or self.state != 'outgoing':
-            return False
+    def _request_notice_channel(self):
         ticket = self.jadt_request_id.sudo()
-        return (
+        if (
             not ticket or self.model != ticket._name or self.res_id != ticket.id
             or self.record_company_id != ticket.company_id
-            or self.email_to != ticket._notice_recipient(self.jadt_notice)
-            or not ticket._notice_still_relevant(self.jadt_notice)
-        )
+            or not ticket._notice_still_relevant(self.jadt_notice, self.jadt_assignee_id.id)
+        ):
+            return False
+        channel, address = ticket._notice_route(self.jadt_notice)
+        if channel == 'inbox' and self.jadt_assignee_id:
+            return 'inbox'
+        matches_queued_address = address and self.email_to == address
+        return channel if matches_queued_address else False
+
+    def _prepare_request_mails(self, state):
+        skipped = []
+        for mail in self.filtered('jadt_notice'):
+            if mail.state != state:
+                skipped.append(mail.id)
+                continue
+            channel = mail._request_notice_channel()
+            if channel == 'email':
+                continue
+            skipped.append(mail.id)
+            if channel != 'inbox':
+                mail.cancel()
+                continue
+            ticket = mail.jadt_request_id.sudo()
+            if not ticket.try_lock_for_update() or not mail.try_lock_for_update():
+                continue
+            try:
+                with self.env.cr.savepoint():
+                    mail.cancel()
+                    ticket._notify_staff_inbox(mail.jadt_notice)
+            except (UserError, ValueError) as error:
+                _logger.warning('JADT could not deliver mail %s to inbox (%s)', mail.id, type(error).__name__)
+                mail.write({'state': 'exception', 'failure_reason': _INBOX_ERROR})
+        return self - self.browse(skipped)
 
     def send(self, auto_commit=False, raise_exception=False, post_send_callback=None):
-        stale = self.filtered(lambda mail: mail._is_stale_request_notice())
-        if stale:
-            stale.cancel()
-        return super(MailMail, self - stale).send(
+        outgoing = self._prepare_request_mails('outgoing')
+        return super(MailMail, outgoing).send(
             auto_commit=auto_commit, raise_exception=raise_exception, post_send_callback=post_send_callback,
         )
 
@@ -197,6 +225,16 @@ class JadtRequestBusiness(models.Model):
         self._queue_notice('ack')
         self._notify_assignment()
 
+    def _cancel_pending_staff_notices(self):
+        for ticket in self.sudo():
+            pending = ticket.unqueued_notices or []
+            remaining = [job for job in pending if job[0] not in _STAFF_NOTICES]
+            if remaining != pending:
+                ticket.unqueued_notices = remaining or False
+            ticket._linked_notifications().filtered(
+                lambda mail: mail.jadt_notice in _STAFF_NOTICES and mail.state in ('outgoing', 'exception'),
+            ).cancel()
+
     def _notify_assignment(self):
         if self.user_id:
             self._queue_notice('assignment')
@@ -206,23 +244,41 @@ class JadtRequestBusiness(models.Model):
             return
         self._queue_notice('customer_reply' if reply.from_customer else 'staff_reply', reply.id)
 
-    def _notice_recipient(self, notice):
+    def _notice_route(self, notice):
+        if self.company_id != self.website_id.company_id:
+            return False, False
         if notice in _STAFF_NOTICES:
             user = self.user_id
             if not self._can_assign(user, self.company_id, self.kind):
-                return False
-            return tools.email_normalize(user.email)
-        return tools.email_normalize(self.partner_id.email if self.partner_id else self.email)
+                return False, False
+            return user.notification_type, tools.email_normalize(user.email)
+        return 'email', tools.email_normalize(self.partner_id.email if self.partner_id else self.email)
+
+    def _notify_staff_inbox(self, notice):
+        ticket = self.with_context({}, allowed_company_ids=[self.company_id.id])
+        partner = ticket.user_id.partner_id
+        label = f'{_NOTICES[notice]} · {ticket.name}'
+        message = ticket.message_notify(
+            partner_ids=partner.ids, author_id=ticket.company_id.partner_id.id,
+            subject=label, body=label, force_send=False,
+        )
+        notifications = message.notification_ids
+        if (len(notifications) != 1 or notifications.notification_type != 'inbox'
+                or notifications.res_partner_id != partner):
+            raise UserError(_INBOX_ERROR)
 
     def _queue_notice(self, notice, reply_id=False):
         self.ensure_one()
         ticket = self.sudo().with_context({}, allowed_company_ids=[self.company_id.id])
+        assignee_id = ticket.user_id.id if notice in _STAFF_NOTICES else False
         try:
             with self.env.cr.savepoint():
-                recipient = ticket._notice_recipient(notice)
                 company = ticket.company_id
+                channel, recipient = ticket._notice_route(notice)
+                if channel == 'inbox':
+                    return ticket._notify_staff_inbox(notice)
                 sender = company.email_formatted or company.default_from_email
-                if not sender or not recipient or company != ticket.website_id.company_id:
+                if channel != 'email' or not sender or not recipient:
                     raise UserError('Kiểm tra địa chỉ email của công ty và người nhận.')
                 body = ''
                 if notice == 'staff_reply':
@@ -234,6 +290,7 @@ class JadtRequestBusiness(models.Model):
                 template.with_context(jadt_body=body).send_mail(ticket.id, force_send=False, email_values={
                     'jadt_request_id': ticket.id,
                     'jadt_notice': notice,
+                    'jadt_assignee_id': assignee_id,
                     'record_company_id': company.id,
                     'record_alias_domain_id': company.alias_domain_id.id,
                     'author_id': company.partner_id.id,
@@ -248,6 +305,8 @@ class JadtRequestBusiness(models.Model):
         except Exception as error:
             _logger.warning('JADT could not queue %s for request %s (%s)', notice, self.id, type(error).__name__)
             job = [notice, reply_id]
+            if assignee_id:
+                job.append(assignee_id)
             pending = ticket.unqueued_notices or []
             if job not in pending:
                 ticket.unqueued_notices = pending + [job]
@@ -258,7 +317,9 @@ class JadtRequestBusiness(models.Model):
             and mail.record_company_id == self.company_id and mail.jadt_notice
         )
 
-    def _notice_still_relevant(self, notice):
+    def _notice_still_relevant(self, notice, assignee_id=False):
+        if assignee_id and assignee_id != self.user_id.id:
+            return False
         if notice == 'overdue':
             return self.state in ('new', 'progress') and self.deadline < fields.Datetime.now()
         if notice == 'demo':
@@ -276,7 +337,7 @@ class JadtRequestBusiness(models.Model):
         for ticket in self:
             pending = ticket.sudo().unqueued_notices or []
             mails = ticket._linked_notifications()
-            lines = [f'{_NOTICES[notice]} · Lỗi tạo thư' for notice, _ in pending]
+            lines = [f'{_NOTICES[notice]} · Lỗi tạo thư' for notice, *_ in pending]
             lines.extend(f'{_NOTICES[mail.jadt_notice]} · {_MAIL_STATES[mail.state]}' for mail in mails)
             ticket.delivery_summary = '\n'.join(lines)
             ticket.delivery_failed = bool(pending or mails.filtered(lambda mail: mail.state == 'exception'))
@@ -284,18 +345,12 @@ class JadtRequestBusiness(models.Model):
     def action_retry_notifications(self):
         self._lock_request()
         ticket = self.sudo()
-        failed = ticket._linked_notifications().filtered(lambda mail: mail.state == 'exception')
-        for mail in failed:
-            if (ticket._notice_still_relevant(mail.jadt_notice) and mail.email_to
-                    and mail.email_to == ticket._notice_recipient(mail.jadt_notice)):
-                mail.action_retry()
-            else:
-                mail.cancel()
+        ticket._linked_notifications().sorted('id')._prepare_request_mails('exception').action_retry()
         pending = ticket.unqueued_notices or []
         if pending:
             ticket.unqueued_notices = False
-            for notice, reply_id in pending:
-                if ticket._notice_still_relevant(notice):
+            for notice, reply_id, *assignee in pending:
+                if ticket._notice_still_relevant(notice, *assignee):
                     ticket._queue_notice(notice, reply_id)
         return True
 

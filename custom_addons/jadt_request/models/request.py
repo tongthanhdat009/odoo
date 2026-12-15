@@ -100,6 +100,7 @@ class JadtRequest(models.Model):
         if 'state' in vals:
             vals = dict(vals, closed_at=fields.Datetime.now() if vals['state'] == 'done' else False)
         result = super().write(vals)
+        changed._cancel_pending_staff_notices()
         if not self.env.context.get('jadt_skip_notify'):
             for ticket in changed.filtered('user_id'):
                 ticket._notify_assignment()
