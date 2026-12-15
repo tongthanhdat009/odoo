@@ -51,4 +51,9 @@ def make_draft(llm, body: DraftInput) -> RequestDraft:
     ], max_tokens=1024)
     if not isinstance(reply, dict) or reply.get('tool_calls') or reply.get('function_call'):
         raise LLMError('invalid draft completion')
-    return RequestDraft.model_validate_json(reply.get('content'))
+    content = reply.get('content')
+    if isinstance(content, str):
+        fenced = re.fullmatch(r'```json[ \t]*\r?\n(.*)\r?\n```', content.strip(), re.IGNORECASE | re.DOTALL)
+        if fenced:
+            content = fenced.group(1)
+    return RequestDraft.model_validate_json(content)
