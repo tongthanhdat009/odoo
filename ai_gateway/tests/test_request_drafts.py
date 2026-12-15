@@ -12,6 +12,7 @@ URL = '/requests/draft'
 KEY = 'test-gateway-key'
 TEXT = 'Đơn hàng đã được ghi nhận hai lần.'
 RESULT = {'topic': 'orders', 'summary': 'Đơn hàng trùng.', 'draft': 'Bạn cho biết mã đơn nhé.'}
+FENCED_RESULT = f'```json\n{json.dumps(RESULT)}\n```'
 
 
 def completion(message):
@@ -79,11 +80,13 @@ async def test_draft_rejects_oversize_stream(client, provider):
     provider.assert_not_called()
 
 
-async def test_draft_masks_contacts_and_uses_one_tool_free_completion(client, provider):
+@pytest.mark.parametrize('template', ['{}', '```json\n{}\n```'], ids=['plain', 'fenced'])
+async def test_draft_masks_contacts_and_uses_one_tool_free_completion(client, provider, template):
     contact = 'buyer@example.org +84 912 345 678'
-    provider.return_value = completion({'content': json.dumps({
+    content = json.dumps({
         **RESULT, 'summary': 'Từ ' + contact, 'draft': 'Xin chào ' + contact,
-    })})
+    })
+    provider.return_value = completion({'content': template.format(content)})
     response = await client.post(URL, json={'text': TEXT + '\n' + contact})
     assert response.status_code == 200
     assert response.json() == {
@@ -113,6 +116,11 @@ async def test_draft_topics_and_limits(client, provider, topic):
 
 @pytest.mark.parametrize('message', [
     None, {'content': 'private debug text'}, {'content': None},
+    {'content': 'private debug text\n' + FENCED_RESULT},
+    {'content': FENCED_RESULT + '\nprivate debug text'},
+    {'content': FENCED_RESULT + '\n' + FENCED_RESULT},
+    {'content': '```json\n{}\n```'},
+    {'content': FENCED_RESULT, 'function_call': {'name': 'stock.get'}},
     {'content': json.dumps(RESULT), 'tool_calls': [{'name': 'stock.get'}]},
     {'content': json.dumps({**RESULT, 'tool': 'stock.get'})},
     {'content': json.dumps({**RESULT, 'topic': 'unknown'})},
