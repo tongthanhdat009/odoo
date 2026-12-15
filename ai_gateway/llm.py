@@ -49,6 +49,8 @@ class LLMClient:
                 self.base_url + '/chat/completions', json=payload,
                 headers={'Authorization': 'Bearer %s' % self.api_key},
                 timeout=self.timeout)
+        except httpx.InvalidURL:
+            raise LLMError('invalid llm endpoint') from None
         except httpx.HTTPError as exc:
             raise LLMError('llm unreachable: %s' % exc)
         if resp.status_code != 200:

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <record id="mail_ack" model="mail.template">
+            <field name="name">JADT · Tiếp nhận yêu cầu</field>
+            <field name="model_id" ref="model_jadt_request"/>
+            <field name="use_default_to" eval="False"/>
+            <field name="subject">JADT đã nhận yêu cầu {{ object.name }}</field>
+            <field name="body_html" type="html">
+                <div>
+                    <p>Cảm ơn bạn đã liên hệ JADT. Chúng tôi đã nhận yêu cầu <strong t-out="object.name"/>.</p>
+                    <p>Đội ngũ JADT sẽ xem xét và phản hồi qua địa chỉ email này.</p>
+                    <p t-if="object.partner_id">
+                        <a t-att-href="'%s/my/requests/%s' % (object.get_base_url(), object.id)">Theo dõi yêu cầu</a>
+                    </p>
+                </div>
+            </field>
+        </record>
+
+        <record id="mail_assignment" model="mail.template">
+            <field name="name">JADT · Phân công xử lý</field>
+            <field name="model_id" ref="model_jadt_request"/>
+            <field name="use_default_to" eval="False"/>
+            <field name="subject">Bạn được giao yêu cầu {{ object.name }}</field>
+            <field name="body_html" type="html">
+                <div>
+                    <p>Bạn phụ trách yêu cầu <strong t-out="object.name"/> của <t t-out="object.company_id.name"/>.</p>
+                    <p t-if="object.deadline">
+                        Hạn phản hồi lúc <t t-out="format_datetime(object.deadline, tz='Asia/Ho_Chi_Minh', dt_format='HH:mm dd/MM/yyyy')"/> (giờ Việt Nam).
+                    </p>
+                    <p><a t-att-href="object._notify_get_action_link('view')">Mở yêu cầu</a></p>
+                </div>
+            </field>
+        </record>
+
+        <record id="mail_staff_reply" model="mail.template">
+            <field name="name">JADT · Phản hồi của nhân viên</field>
+            <field name="model_id" ref="model_jadt_request"/>
+            <field name="use_default_to" eval="False"/>
+            <field name="subject">JADT phản hồi yêu cầu {{ object.name }}</field>
+            <field name="body_html" type="html">
+                <div>
+                    <p>JADT có phản hồi mới cho yêu cầu <strong t-out="object.name"/>.</p>
+                    <p style="white-space: pre-wrap;" t-out="ctx.get('jadt_body')"/>
+                    <p t-if="object.partner_id">
+                        <a t-att-href="'%s/my/requests/%s' % (object.get_base_url(), object.id)">Xem trao đổi và tài liệu</a>
+                    </p>
+                </div>
+            </field>
+        </record>
+
+        <record id="mail_customer_reply" model="mail.template">
+            <field name="name">JADT · Phản hồi của khách</field>
+            <field name="model_id" ref="model_jadt_request"/>
+            <field name="use_default_to" eval="False"/>
+            <field name="subject">Khách vừa phản hồi yêu cầu {{ object.name }}</field>
+            <field name="body_html" type="html">
+                <div>
+                    <p>Khách vừa bổ sung thông tin cho yêu cầu <strong t-out="object.name"/>.</p>
+                    <p><a t-att-href="object._notify_get_action_link('view')">Xem trao đổi</a></p>
+                </div>
+            </field>
+        </record>
+
+        <record id="mail_demo" model="mail.template">
+            <field name="name">JADT · Xác nhận lịch demo</field>
+            <field name="model_id" ref="model_jadt_request"/>
+            <field name="use_default_to" eval="False"/>
+            <field name="subject">Xác nhận lịch demo JADT cho yêu cầu {{ object.name }}</field>
+            <field name="body_html" type="html">
+                <div>
+                    <p>JADT đã đặt lịch demo cho yêu cầu <strong t-out="object.name"/>.</p>
+                    <p>Buổi demo diễn ra từ
+                        <strong t-out="format_datetime(object.event_id.start, tz='Asia/Ho_Chi_Minh', dt_format='HH:mm dd/MM/yyyy')"/> đến
+                        <strong t-out="format_datetime(object.event_id.stop, tz='Asia/Ho_Chi_Minh', dt_format='HH:mm dd/MM/yyyy')"/> (giờ Việt Nam).
+                    </p>
+                    <p t-if="object.partner_id">
+                        <a t-att-href="'%s/my/requests/%s' % (object.get_base_url(), object.id)">Xem lịch hẹn</a>
+                    </p>
+                </div>
+            </field>
+        </record>
+
+        <record id="mail_overdue" model="mail.template">
+            <field name="name">JADT · Quá hạn phản hồi</field>
+            <field name="model_id" ref="model_jadt_request"/>
+            <field name="use_default_to" eval="False"/>
+            <field name="subject">Yêu cầu {{ object.name }} đã quá hạn phản hồi</field>
+            <field name="body_html" type="html">
+                <div>
+                    <p>Yêu cầu <strong t-out="object.name"/> đã quá hạn phản hồi.</p>
+                    <p><a t-att-href="object._notify_get_action_link('view')">Mở yêu cầu để phản hồi</a></p>
+                </div>
+            </field>
+        </record>
+
+        <record id="cron_remind_overdue" model="ir.cron">
+            <field name="name">JADT · Nhắc yêu cầu quá hạn phản hồi</field>
+            <field name="model_id" ref="model_jadt_request"/>
+            <field name="user_id" ref="base.user_root"/>
+            <field name="state">code</field>
+            <field name="code">model._cron_remind_overdue()</field>
+            <field name="interval_number">1</field>
+            <field name="interval_type">hours</field>
+        </record>
+    </data>
+</odoo>

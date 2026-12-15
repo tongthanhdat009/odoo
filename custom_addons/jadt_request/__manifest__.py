@@ -1,0 +1,25 @@
+{
+    'name': 'Yêu cầu JADT',
+    'author': 'JADT',
+    'version': '19.0.1.0.0',
+    'category': 'Sales/CRM',
+    'summary': 'Tiếp nhận, giao việc và theo dõi yêu cầu từ website JADT',
+    'depends': ['jadt_landing', 'website_crm', 'sale_crm', 'calendar', 'mail', 'portal'],
+    'data': [
+        'security/groups.xml',
+        'security/ir.model.access.csv',
+        'security/rules.xml',
+        'data/sequence.xml',
+        'data/notifications.xml',
+        'views/request.xml',
+        'views/business.xml',
+        'views/website.xml',
+        'views/portal.xml',
+    ],
+    'assets': {
+        'web.assets_frontend': ['jadt_request/static/src/scss/portal.scss'],
+        'web.assets_backend': ['jadt_request/static/src/dashboard/*'],
+    },
+    'application': True,
+    'license': 'LGPL-3',
+}

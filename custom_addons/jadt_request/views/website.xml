@@ -1,0 +1,82 @@
+<odoo>
+    <template id="intake" inherit_id="jadt_landing.landing_contact" name="JADT · Gửi yêu cầu">
+        <xpath expr="//form[@id='contactus_form']" position="before">
+            <t t-set="entry" t-value="request.env['jadt.form.defaults']._values(request.params.get('subject'))"/>
+        </xpath>
+        <xpath expr="//form[@id='contactus_form']" position="attributes">
+            <attribute name="data-model_name">jadt.request</attribute>
+            <attribute name="data-success-mode">redirect</attribute>
+            <attribute name="data-success-page"/>
+            <attribute name="t-att-data-success-page">'/yeu-cau/da-nhan/' + entry['token']</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('s_website_form_dnone')]" position="replace">
+            <input type="hidden" name="submission_token" t-att-value="entry['token']"/>
+            <input type="hidden" name="intent" t-att-value="entry['intent']"/>
+        </xpath>
+        <xpath expr="//div[hasclass('s_website_form_end_message')]" position="replace"/>
+        <xpath expr="//label[@for='contact1']" position="attributes">
+            <attribute name="class" add="col-form-label" separator=" "/>
+        </xpath>
+        <xpath expr="//*[@id='contact1']" position="attributes">
+            <attribute name="t-att-maxlength">entry['limits']['name']</attribute>
+        </xpath>
+        <xpath expr="//label[@for='contact2']" position="attributes">
+            <attribute name="class" add="col-form-label" separator=" "/>
+        </xpath>
+        <xpath expr="//*[@id='contact2']" position="attributes">
+            <attribute name="t-att-maxlength">entry['limits']['phone']</attribute>
+        </xpath>
+        <xpath expr="//label[@for='contact3']" position="attributes">
+            <attribute name="class" add="col-form-label" separator=" "/>
+        </xpath>
+        <xpath expr="//*[@id='contact3']" position="attributes">
+            <attribute name="t-att-maxlength">entry['limits']['email_from']</attribute>
+        </xpath>
+        <xpath expr="//label[@for='contact4']" position="attributes">
+            <attribute name="class" add="col-form-label" separator=" "/>
+        </xpath>
+        <xpath expr="//*[@id='contact4']" position="attributes">
+            <attribute name="t-att-maxlength">entry['limits']['company']</attribute>
+        </xpath>
+        <xpath expr="//label[@for='contact5']" position="attributes">
+            <attribute name="class" add="col-form-label" separator=" "/>
+        </xpath>
+        <xpath expr="//*[@id='contact5']" position="attributes">
+            <attribute name="t-att-maxlength">entry['limits']['subject']</attribute>
+        </xpath>
+        <xpath expr="//label[@for='contact6']" position="attributes">
+            <attribute name="class" add="col-form-label" separator=" "/>
+        </xpath>
+        <xpath expr="//*[@id='contact6']" position="attributes">
+            <attribute name="t-att-maxlength">entry['limits']['description']</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('s_website_form_submit')]" position="before">
+            <p class="small mb-2" t-if="user_id._is_public()">
+                <a t-att-href="'/web/login?redirect=' + quote_plus(request.httprequest.full_path)"
+                   class="text-decoration-underline">Đăng nhập</a>
+                trước khi gửi để theo dõi yêu cầu trong tài khoản.
+            </p>
+        </xpath>
+    </template>
+    <template id="portal_link" inherit_id="jadt_landing.footer">
+        <xpath expr="//a[@href='/my']" position="after">
+            <a href="/my/requests" t-if="not user_id._is_public()">Yêu cầu của tôi</a>
+        </xpath>
+    </template>
+    <template id="receipt" name="Đã tiếp nhận yêu cầu">
+        <t t-call="website.layout" no_header="True" no_footer="True" title.f="Đã tiếp nhận yêu cầu | JADT">
+            <div id="wrap" class="jadt-landing" lang="vi">
+                <t t-call="jadt_landing.header"/>
+                <section class="jl-container jl-section">
+                    <p class="jl-label">Đã nhận yêu cầu</p>
+                    <h1>Cảm ơn bạn!</h1>
+                    <p class="jl-lead mb-4">Hãy lưu mã <strong t-out="reference"/> để đối chiếu khi liên hệ với JADT.</p>
+                    <a t-if="owned" href="/my/requests" class="jl-button">Xem yêu cầu của tôi</a>
+                    <a t-else="" href="/" class="jl-button">Về trang chủ</a>
+                    <a href="/contactus" class="jl-more ms-3">Gửi yêu cầu khác</a>
+                </section>
+                <t t-call="jadt_landing.footer"/>
+            </div>
+        </t>
+    </template>
+</odoo>

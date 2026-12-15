@@ -52,6 +52,7 @@ class TestDiscussBot(TransactionCase):
             [('operation', '=', 'discuss_reply')]))
 
     def test_run_posts_bot_reply(self):
+        self.env['ir.config_parameter'].sudo().set_param('channel_ai.gateway_key', 'discuss-test')
         channel, sale, partner = self._make_channel()
         channel.message_post(body='<p>price?</p>', message_type='comment',
                              author_id=partner.id)
@@ -62,6 +63,8 @@ class TestDiscussBot(TransactionCase):
             req.post.return_value = FakeResp(
                 {'status': 'done', 'answer': '**42** USD', 'traces': []})
             job._run_discuss_reply()
+            self.assertEqual(req.post.call_args.kwargs['headers'], {'X-Gateway-Key': 'discuss-test'})
+            self.assertFalse(req.post.call_args.kwargs['allow_redirects'])
         reply = self.env['mail.message'].search([
             ('model', '=', 'discuss.channel'), ('res_id', '=', channel.id),
             ('author_id', '=', bot_id),
@@ -79,6 +82,7 @@ class TestDiscussBot(TransactionCase):
         with patch('odoo.addons.multi_channel_base.models.channel_job.requests') as req:
             req.post.return_value = FakeResp({'status': 'done', 'answer': ''})
             outcome = job._run_discuss_reply()
+            self.assertEqual(req.post.call_args.kwargs['headers'], {})
         self.assertTrue(outcome['answered'])
         reply = self.env['mail.message'].search([
             ('model', '=', 'discuss.channel'), ('res_id', '=', channel.id),

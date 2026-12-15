@@ -4,6 +4,7 @@ access_channel_product_map_user,channel.product.map user,multi_channel_base.mode
 access_channel_order_log_user,channel.order.log user,multi_channel_base.model_channel_order_log,base.group_user,1,1,1,0
 access_channel_api_audit_user,channel.api.audit user,multi_channel_base.model_channel_api_audit,base.group_user,1,0,0,0
 access_channel_sync_alert_user,channel.sync.alert user,multi_channel_base.model_channel_sync_alert,base.group_user,1,1,1,0
+access_channel_stock_check_user,channel.stock.check user,multi_channel_base.model_channel_stock_check,base.group_user,1,1,1,1
 access_channel_map_import_user,channel.map.import user,multi_channel_base.model_channel_map_import,base.group_user,1,1,1,1
 access_channel_map_import_line_user,channel.map.import.line user,multi_channel_base.model_channel_map_import_line,base.group_user,1,1,1,1
 access_channel_sync_job_user,channel.sync.job user,multi_channel_base.model_channel_sync_job,base.group_user,1,1,1,0

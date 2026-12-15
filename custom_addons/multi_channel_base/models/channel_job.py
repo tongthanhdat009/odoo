@@ -2,6 +2,7 @@
 
 import json
 import logging
+import math
 import re
 from datetime import timedelta
 
@@ -168,13 +169,15 @@ class ChannelSyncJob(models.Model):
         task = (data.get('task') or '').strip()
         if not discuss_id or not task:
             raise UserError(_('discuss_reply needs discuss_channel_id and task.'))
-        gateway = (self.env['ir.config_parameter'].sudo().get_param(
-            GATEWAY_PARAM, GATEWAY_DEFAULT) or GATEWAY_DEFAULT).rstrip('/')
+        params = self.env['ir.config_parameter'].sudo()
+        gateway = (params.get_param(GATEWAY_PARAM) or GATEWAY_DEFAULT).rstrip('/')
+        key = params.get_param('channel_ai.gateway_key')
+        headers = {'X-Gateway-Key': key} if key else {}
         resp = requests.post(gateway + '/agent/run', json={
             'channel_code': self.channel_id.code,
             'task': task,
             'budget_seconds': REPLY_BUDGET_SECONDS,
-        }, timeout=REPLY_BUDGET_SECONDS + 30)
+        }, headers=headers, timeout=REPLY_BUDGET_SECONDS + 30, allow_redirects=False)
         resp.raise_for_status()
         result = resp.json()
         if not isinstance(result, dict):
@@ -281,13 +284,13 @@ class ChannelSyncJob(models.Model):
         invoice_name = payload.get('invoice')
         amount = payload.get('amount')
         journal_id = payload.get('journal_id')
-        if not invoice_name or amount is None:
+        if not invoice_name or amount is None or isinstance(amount, bool):
             raise UserError(_('register_payment needs invoice and amount.'))
         try:
             amount = float(amount)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise UserError(_('Invalid amount: %r') % (payload.get('amount'),))
-        if amount <= 0:
+        if not math.isfinite(amount) or amount <= 0:
             raise UserError(_('Amount must be > 0.'))
         invoice = self.env['account.move'].sudo().search([
             ('name', '=', invoice_name),
@@ -320,8 +323,14 @@ class ChannelSyncJob(models.Model):
                 'journal_id': journal.id,
                 'payment_method_line_id': method_lines[0].id,
             })
+        currency = self.channel_id.currency_id
+        if invoice.currency_id != currency or wizard.currency_id != currency:
+            raise UserError(_('Payment and invoice currencies must match the channel currency.'))
+        ref = (payload.get('transaction_ref') or '').strip()
+        report = self._payment_report(ref, invoice, amount) if ref else None
         payments = wizard._create_payments()
-        self._mark_reconciled(invoice, payments)
+        if report and report.state != 'confirmed':
+            report.state = report._match_state() if payments else 'pending'
         return {'invoice': invoice.name, 'payments': payments.mapped('name')}
 
     def _run_create_refund(self):
@@ -393,26 +402,24 @@ class ChannelSyncJob(models.Model):
         return {'order': order.name, 'return': new_picking.name,
                 'origin': picking.name}
 
-    def _mark_reconciled(self, invoice, payments):
-        """Hook for ordinary reconciliation: link transaction_ref to payment."""
-        ref = (self._payload_dict().get('transaction_ref') or '').strip()[:128]
-        if not ref:
-            return
+    def _payment_report(self, ref, invoice, amount):
         Recon = self.env['channel.payment.reconcile'].sudo()
         existing = Recon.search([
             ('channel_id', '=', self.channel_id.id),
             ('transaction_ref', '=', ref),
         ], limit=1)
-        vals = {'channel_id': self.channel_id.id,
-                'invoice_id': invoice.id,
-                'transaction_ref': ref,
-                'amount': float(self._payload_dict().get('amount') or 0.0),
-                'currency_id': invoice.currency_id.id,
-                'state': 'matched' if payments else 'pending'}
-        if existing:
-            existing.write(vals)
-        else:
-            Recon.create(vals)
+        if not existing:
+            return Recon.create({
+                'channel_id': self.channel_id.id, 'transaction_ref': ref, 'invoice_id': invoice.id,
+                'amount': amount, 'currency_id': self.channel_id.currency_id.id,
+            })
+        existing.lock_for_update()
+        if (existing.currency_id != self.channel_id.currency_id or existing.amount != amount
+                or (existing.invoice_id and existing.invoice_id != invoice)):
+            raise UserError(_('Payment conflicts with the original reconciliation report.'))
+        if not existing.invoice_id:
+            existing.invoice_id = invoice
+        return existing
 
     # --- helpers ---
 

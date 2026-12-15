@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="portal_home_requests" inherit_id="portal.portal_my_home" name="Yêu cầu của tôi">
+        <div id="portal_common_category" position="inside">
+            <t t-call="portal.portal_docs_entry">
+                <t t-set="icon" t-value="'/web/static/img/rfq.svg'"/>
+                <t t-set="title">Yêu cầu của tôi</t>
+                <t t-set="text">Theo dõi tiến độ, trao đổi với JADT và xem lịch hẹn</t>
+                <t t-set="url" t-value="'/my/requests'"/>
+                <t t-set="config_card" t-value="True"/>
+            </t>
+        </div>
+    </template>
+
+    <template id="portal_request_breadcrumbs" inherit_id="portal.portal_breadcrumbs" name="Điều hướng yêu cầu">
+        <xpath expr="//ol[hasclass('o_portal_submenu')]" position="inside">
+            <li t-if="page_name == 'jadt_requests'" class="breadcrumb-item active">Yêu cầu của tôi</li>
+            <t t-if="page_name == 'jadt_request'">
+                <li class="breadcrumb-item"><a href="/my/requests">Yêu cầu của tôi</a></li>
+                <li class="breadcrumb-item active" t-out="ticket.name"/>
+            </t>
+        </xpath>
+    </template>
+
+    <template id="request_heading" name="Thông tin yêu cầu">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <strong t-out="ticket.name"/>
+            <span t-field="ticket.kind"/>
+            <span t-attf-class="jr-status jr-{{ ticket.state }}" t-field="ticket.state"/>
+        </div>
+    </template>
+
+    <template id="portal_requests" name="Yêu cầu của tôi">
+        <t t-call="portal.portal_layout">
+            <t t-set="title">Yêu cầu của tôi</t>
+            <div class="jadt-portal" lang="vi">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+                    <h1>Yêu cầu của tôi</h1>
+                    <a class="jr-action" href="/contactus">Gửi yêu cầu mới</a>
+                </div>
+                <p t-if="not tickets" class="jr-panel">Bạn chưa có yêu cầu nào trên website này.</p>
+                <ul t-else="" class="jr-panel list-unstyled p-0">
+                    <li t-foreach="tickets" t-as="ticket" class="jr-row">
+                        <a t-attf-href="/my/requests/{{ ticket.id }}" class="jr-link d-flex align-items-center gap-3">
+                            <div class="flex-grow-1">
+                                <t t-call="jadt_request.request_heading"/>
+                                <h2 class="my-2" t-out="ticket.subject"/>
+                                <small>Gửi ngày <span t-field="ticket.create_date" t-options="{'format': 'dd/MM/yyyy HH:mm'}"/></small>
+                            </div>
+                            <i class="fa fa-arrow-right" aria-hidden="true"/>
+                        </a>
+                    </li>
+                </ul>
+                <div t-if="pager['page_count'] &gt; 1" class="o_portal_pager d-flex justify-content-center mt-3">
+                    <t t-call="portal.pager"/>
+                </div>
+            </div>
+        </t>
+    </template>
+
+    <template id="portal_request" name="Chi tiết yêu cầu">
+        <t t-call="portal.portal_layout">
+            <t t-set="title">Chi tiết yêu cầu</t>
+            <div class="jadt-portal" lang="vi">
+                <div t-if="error" class="alert alert-danger" role="alert" t-out="error"/>
+                <div class="jr-panel mb-3">
+                    <t t-call="jadt_request.request_heading"/>
+                    <h1 class="my-2" t-out="ticket.subject"/>
+                    <small>Gửi ngày <span t-field="ticket.create_date" t-options="{'format': 'dd/MM/yyyy HH:mm'}"/></small>
+                    <p class="jr-text mt-3 mb-0" t-out="ticket.description"/>
+                </div>
+                <div t-if="appointment or quotations" class="row g-3 mb-3">
+                    <section t-if="appointment" class="col-md">
+                        <div class="jr-panel h-100">
+                            <h2>Lịch hẹn</h2>
+                            <p class="mb-0" t-out="appointment"/>
+                        </div>
+                    </section>
+                    <section t-if="quotations" class="col-md">
+                        <div class="jr-panel h-100">
+                            <h2>Báo giá</h2>
+                            <a t-foreach="quotations" t-as="quotation" t-att-href="quotation.access_url" class="d-block">
+                                Xem báo giá <t t-out="quotation.name"/>
+                            </a>
+                        </div>
+                    </section>
+                </div>
+                <section id="trao-doi" class="jr-panel">
+                    <h2>Trao đổi</h2>
+                    <p t-if="not ticket.reply_ids">Chưa có phản hồi.</p>
+                    <article t-foreach="ticket.reply_ids" t-as="reply" class="jr-row py-3">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <strong t-if="reply.from_customer">Bạn</strong>
+                            <strong t-else="" class="jr-team">JADT</strong>
+                            <small t-field="reply.create_date" t-options="{'format': 'dd/MM/yyyy HH:mm'}"/>
+                        </div>
+                        <p t-if="reply.body" class="jr-text my-1" t-out="reply.body"/>
+                        <a t-foreach="documents[reply.id]" t-as="doc" class="d-block mt-2"
+                           t-attf-href="/my/requests/{{ ticket.id }}/documents/{{ doc.id }}">
+                            <i class="fa fa-download me-1" aria-hidden="true"/>Tải <t t-out="doc.name"/>
+                        </a>
+                    </article>
+                    <form t-if="ticket.state != 'done'" t-attf-action="/my/requests/{{ ticket.id }}/reply"
+                          method="post" enctype="multipart/form-data" class="mt-3">
+                        <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                        <label for="jr-body" class="form-label">Phản hồi của bạn</label>
+                        <textarea id="jr-body" name="body" class="form-control mb-3" rows="4"
+                                  t-att-maxlength="max_body" t-out="body"/>
+                        <label for="jr-attachments" class="form-label">Tài liệu đính kèm</label>
+                        <input id="jr-attachments" type="file" class="form-control" name="attachments"
+                               accept=".pdf,.png,.jpg,.jpeg" multiple="multiple" aria-describedby="jr-files-help"/>
+                        <div id="jr-files-help" class="form-text">Tối đa 3 tệp PDF, PNG hoặc JPEG, mỗi tệp tối đa 5 MB.</div>
+                        <button type="submit" class="jr-action mt-3">Gửi phản hồi</button>
+                    </form>
+                </section>
+                <section t-if="ticket.state == 'done'" id="danh-gia" class="jr-panel mt-3">
+                    <h2>Đánh giá hỗ trợ</h2>
+                    <t t-if="ticket.rating">
+                        <p class="mb-1">Bạn đã đánh giá <strong><t t-out="ticket.rating"/>/5 sao</strong>.</p>
+                        <p t-if="ticket.rating_comment" class="jr-text mb-0" t-out="ticket.rating_comment"/>
+                    </t>
+                    <form t-else="" t-attf-action="/my/requests/{{ ticket.id }}/rate" method="post">
+                        <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                        <fieldset class="mb-3">
+                            <legend class="fs-6">Bạn hài lòng ở mức nào?</legend>
+                            <div class="d-flex gap-2 flex-wrap">
+                                <t t-foreach="range(1, 6)" t-as="score">
+                                    <input type="radio" class="btn-check" required="required" name="score"
+                                           t-attf-id="jr-score-{{ score }}" t-att-value="score"/>
+                                    <label class="btn btn-outline-secondary" t-attf-for="jr-score-{{ score }}">
+                                        <t t-out="score"/> sao
+                                    </label>
+                                </t>
+                            </div>
+                        </fieldset>
+                        <label class="form-label" for="jr-comment">Nhận xét (không bắt buộc)</label>
+                        <textarea id="jr-comment" name="comment" class="form-control" rows="3"
+                                  t-att-maxlength="max_comment" t-out="comment"/>
+                        <button type="submit" class="jr-action mt-3">Gửi đánh giá</button>
+                    </form>
+                </section>
+            </div>
+        </t>
+    </template>
+</odoo>

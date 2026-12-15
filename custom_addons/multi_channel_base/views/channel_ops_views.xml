@@ -58,7 +58,8 @@
             <list default_order="create_date desc">
                 <field name="channel_id"/>
                 <field name="external_id"/>
-                <field name="state" widget="badge"/>
+                <field name="state" widget="badge" decoration-danger="state == 'error'"/>
+                <field name="error"/>
                 <field name="sale_order_id"/>
                 <field name="create_date"/>
             </list>
@@ -68,11 +69,15 @@
         <field name="name">channel.sync.alert.list</field>
         <field name="model">channel.sync.alert</field>
         <field name="arch" type="xml">
-            <list default_order="create_date desc" editable="top">
-                <field name="channel_id"/>
-                <field name="kind"/>
-                <field name="ref"/>
-                <field name="state" widget="badge"/>
+            <list default_order="write_date desc" editable="top" create="0">
+                <field name="channel_id" readonly="1"/>
+                <field name="kind" readonly="1"/>
+                <field name="ref" readonly="1"/>
+                <field name="shop_qty" invisible="kind != 'stock_mismatch'"/>
+                <field name="odoo_qty" invisible="kind != 'stock_mismatch'"/>
+                <field name="checked_at" invisible="kind != 'stock_mismatch'"/>
+                <field name="state" decoration-danger="state == 'new'"
+                       decoration-success="state == 'resolved'" readonly="kind == 'stock_mismatch'"/>
             </list>
         </field>
     </record>
@@ -101,7 +106,8 @@
                 <field name="invoice_id"/>
                 <field name="amount"/>
                 <field name="currency_id"/>
-                <field name="state" widget="badge"/>
+                <field name="state" widget="badge" decoration-danger="state == 'mismatch'"
+                       decoration-warning="state == 'pending'" decoration-success="state == 'confirmed'"/>
             </list>
         </field>
     </record>
@@ -118,12 +124,14 @@
                 </header>
                 <sheet>
                     <group>
-                        <field name="channel_id"/>
-                        <field name="transaction_ref"/>
-                        <field name="invoice_id"/>
-                        <field name="amount"/>
-                        <field name="currency_id"/>
-                        <field name="state"/>
+                        <field name="company_id" invisible="1"/>
+                        <field name="channel_id" readonly="state == 'confirmed'"/>
+                        <field name="transaction_ref" readonly="state == 'confirmed'"/>
+                        <field name="invoice_id" readonly="state == 'confirmed'"
+                               domain="[('company_id', '=', company_id), ('move_type', '=', 'out_invoice'), ('state', '=', 'posted')]"/>
+                        <field name="amount" readonly="state == 'confirmed'"/>
+                        <field name="currency_id" required="1" readonly="state == 'confirmed'"/>
+                        <field name="state" readonly="1"/>
                         <field name="note"/>
                     </group>
                 </sheet>
@@ -197,7 +205,72 @@
         <field name="res_model">channel.api.audit</field>
         <field name="view_mode">list</field>
     </record>
+    <record id="view_channel_stock_check_form" model="ir.ui.view">
+        <field name="name">channel.stock.check.form</field>
+        <field name="model">channel.stock.check</field>
+        <field name="arch" type="xml">
+            <form>
+                <group>
+                    <field name="channel_id"/>
+                    <field name="sku"/>
+                    <field name="shop_qty"/>
+                </group>
+                <footer>
+                    <button name="action_compare" type="object" string="Compare" class="btn-primary"/>
+                    <button special="cancel" string="Cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    <record id="action_channel_stock_check" model="ir.actions.act_window">
+        <field name="name">Compare Stock</field>
+        <field name="res_model">channel.stock.check</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+    <record id="view_channel_ops_overview" model="ir.ui.view">
+        <field name="name">sale.channel.ops.kanban</field>
+        <field name="model">sale.channel</field>
+        <field name="arch" type="xml">
+            <kanban create="0" edit="0" delete="0" can_open="0">
+                <field name="scope_stock"/>
+                <templates>
+                    <t t-name="card">
+                        <strong class="fs-5"><field name="name"/></strong>
+                        <field name="company_id" class="text-muted mb-2"/>
+                        <button type="object" name="action_open_issues" context="{'metric': 'order_error_count'}"
+                                class="btn btn-link d-flex justify-content-between">
+                            Failed orders <field name="order_error_count" decoration-danger="order_error_count &gt; 0"/>
+                        </button>
+                        <button type="object" name="action_open_issues" context="{'metric': 'job_error_count'}"
+                                class="btn btn-link d-flex justify-content-between">
+                            Failed jobs <field name="job_error_count" decoration-danger="job_error_count &gt; 0"/>
+                        </button>
+                        <button type="object" name="action_open_issues" context="{'metric': 'stock_mismatch_count'}"
+                                class="btn btn-link d-flex justify-content-between" invisible="not scope_stock">
+                            Stock mismatches <field name="stock_mismatch_count" decoration-danger="stock_mismatch_count &gt; 0"/>
+                        </button>
+                        <button type="object" name="action_open_issues" context="{'metric': 'reconcile_count'}"
+                                class="btn btn-link d-flex justify-content-between">
+                            Unconfirmed payments <field name="reconcile_count"/>
+                        </button>
+                        <footer invisible="not scope_stock">
+                            <button name="%(action_channel_stock_check)d" type="action" string="Compare Stock"
+                                    context="{'default_channel_id': id}" class="btn btn-secondary"/>
+                        </footer>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+    <record id="action_channel_ops_overview" model="ir.actions.act_window">
+        <field name="name">Channel Overview</field>
+        <field name="res_model">sale.channel</field>
+        <field name="view_mode">kanban</field>
+        <field name="view_id" ref="view_channel_ops_overview"/>
+    </record>
     <menuitem id="menu_channel_ops" name="Channel Ops" parent="sale.sale_menu_root" sequence="102"/>
+    <menuitem id="menu_channel_ops_overview" name="Overview" parent="menu_channel_ops" action="action_channel_ops_overview" sequence="1"/>
     <menuitem id="menu_channel_ops_jobs" name="Sync Jobs" parent="menu_channel_ops" action="action_channel_sync_job"/>
     <menuitem id="menu_channel_ops_logs" name="Push Logs" parent="menu_channel_ops" action="action_channel_order_log"/>
     <menuitem id="menu_channel_ops_alerts" name="Sync Alerts" parent="menu_channel_ops" action="action_channel_sync_alert"/>

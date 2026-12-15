@@ -1,0 +1,363 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="website.homepage_page" model="website.page">
+        <field name="website_meta_title">JADT | ERP đa kênh trên Odoo</field>
+        <field name="website_meta_description">JADT kết nối các kênh bán hàng với Odoo để quản lý đơn hàng, tồn kho và danh mục sản phẩm tại một nơi.</field>
+        <field name="website_meta_keywords">Odoo, ERP đa kênh, đồng bộ tồn kho, quản lý đơn hàng, WibuStore, OnlineMarket, Airline</field>
+    </record>
+
+    <template id="brand" name="JADT">
+        <a class="jl-brand" href="/" aria-label="JADT, trang chủ">
+            <span class="jl-mark" aria-hidden="true"><i/></span>JADT
+        </a>
+    </template>
+
+    <template id="header" name="JADT Header">
+        <t t-set="links">
+            <a href="/#tong-quan">Trang chủ</a>
+            <a href="/#tinh-nang">Giải pháp</a>
+            <a href="/#cach-hoat-dong">Cách vận hành</a>
+            <a href="/#gop-y">Góp ý</a>
+            <a href="/#hoi-dap">Hỏi đáp</a>
+        </t>
+        <header id="tong-quan" class="jl-header">
+            <div class="jl-container">
+                <t t-call="jadt_landing.brand"/>
+                <nav class="jl-links" aria-label="Điều hướng chính">
+                    <t t-out="links"/>
+                </nav>
+                <div class="jl-actions">
+                    <a t-if="user_id._is_public()" class="jl-login" href="/web/login">Đăng nhập</a>
+                    <ul t-else="" class="list-unstyled mb-0">
+                        <t t-call="portal.user_dropdown" _item_class.f="dropdown" _avatar="True"
+                           _user_name="True" _user_name_class.f="d-none d-xl-inline"
+                           _link_class.f="jl-login" _dropdown_menu_class.f="dropdown-menu-end"/>
+                    </ul>
+                    <a class="jl-button jl-contact" href="/contactus">
+                        Liên hệ <span class="jl-arrow jl-diagonal" aria-hidden="true"/>
+                    </a>
+                    <div class="jl-nav-mobile dropdown">
+                        <button type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Mở menu">
+                            <i class="fa fa-bars" aria-hidden="true"/>
+                        </button>
+                        <nav class="dropdown-menu dropdown-menu-end" aria-label="Điều hướng trên điện thoại">
+                            <t t-out="links"/>
+                        </nav>
+                    </div>
+                </div>
+            </div>
+        </header>
+    </template>
+
+    <template id="footer" name="JADT Footer">
+        <footer class="jl-footer">
+            <div class="jl-container">
+                <div class="jl-columns">
+                    <div>
+                        <t t-call="jadt_landing.brand"/>
+                        <p>JADT kết nối các kênh bán hàng với Odoo để đội ngũ bán hàng, kho và kế toán cùng theo dõi từng đơn.</p>
+                    </div>
+                    <nav aria-label="Giải pháp">
+                        <h3>Giải pháp</h3>
+                        <a href="/#tinh-nang">Tìm giải pháp ERP</a>
+                        <a href="/#cach-hoat-dong">Thử với đơn mẫu</a>
+                        <a href="/contactus?subject=Demo%20JADT">Yêu cầu demo</a>
+                    </nav>
+                    <nav aria-label="Tìm hiểu">
+                        <h3>Tìm hiểu</h3>
+                        <a href="/#kenh-ban">Kênh kết nối</a>
+                        <a href="/#gop-y">Góc nhìn khách hàng</a>
+                        <a href="/#hoi-dap">Câu hỏi thường gặp</a>
+                        <t t-foreach="website.menu_id.child_id" t-as="menu">
+                            <a t-if="menu.is_visible and menu.url and menu.url not in ('/', '/contactus', '#') and not menu.child_id"
+                               t-att-href="menu._clean_url()" t-out="menu.name"/>
+                        </t>
+                    </nav>
+                    <nav aria-label="Hỗ trợ">
+                        <h3>Hỗ trợ</h3>
+                        <a href="/contactus">Liên hệ JADT</a>
+                        <a href="/contactus?subject=G%C3%B3p%20%C3%BD%20v%E1%BB%81%20JADT">Gửi góp ý</a>
+                        <a href="/web/login" t-if="user_id._is_public()">Đăng nhập Odoo</a>
+                        <a href="/my" t-else="">Tài khoản của tôi</a>
+                    </nav>
+                </div>
+                <div class="jl-colophon">
+                    <span>© <t t-out="datetime.date.today().year"/> JADT</span>
+                    <a href="#tong-quan">Về đầu trang <i class="fa fa-long-arrow-up" aria-hidden="true"/></a>
+                </div>
+            </div>
+        </footer>
+    </template>
+
+    <template id="landing_homepage" inherit_id="website.homepage" name="JADT Landing Homepage">
+        <xpath expr="//t[@t-call='website.layout']" position="attributes">
+            <attribute name="no_header">True</attribute>
+            <attribute name="no_footer">True</attribute>
+            <!-- The website-specific copy of the homepage can have empty metadata. -->
+            <attribute name="seo_object">main_object if main_object and main_object.sudo().website_meta_title else request.env.ref('website.homepage_page')</attribute>
+        </xpath>
+        <xpath expr="//div[@id='wrap']" position="replace">
+            <div id="wrap" class="jadt-landing" lang="vi">
+                <t t-call="jadt_landing.header"/>
+                <section class="jl-hero jl-container" aria-labelledby="jl-hero-title">
+                    <div>
+                        <p class="jl-label">ERP đa kênh trên Odoo</p>
+                        <h1 id="jl-hero-title">Bán nhiều nơi,<br/><em>quản lý một chỗ.</em></h1>
+                        <p class="jl-lead">Đơn từ cửa hàng nào, kho còn bao nhiêu, khách đã thanh toán chưa? Cả đội cùng tìm câu trả lời trên Odoo với JADT.</p>
+                        <div class="jl-cta">
+                            <a class="jl-button" href="#tinh-nang">Tìm giải pháp <span class="jl-arrow" aria-hidden="true"/></a>
+                            <a class="jl-more" href="#cach-hoat-dong">Xem cách vận hành <i class="fa fa-long-arrow-down" aria-hidden="true"/></a>
+                        </div>
+                    </div>
+                    <div class="jl-studio">
+                        <img src="/jadt_landing/static/src/img/packing-studio.webp" width="1402" height="1122"
+                             fetchpriority="high" loading="eager" alt="Hai người cùng kiểm tra đơn hàng và gói một chiếc cốc tại xưởng gốm"/>
+                        <span class="jl-rays" aria-hidden="true"/>
+                    </div>
+                </section>
+
+                <section id="kenh-ban" class="jl-channels" aria-labelledby="jl-channels-title">
+                    <div class="jl-container">
+                        <h2 id="jl-channels-title">Các kênh kết nối</h2>
+                        <ul>
+                            <li><span class="jl-wibu" aria-hidden="true"/>WibuStore</li>
+                            <li><span class="jl-market" aria-hidden="true"/>OnlineMarket</li>
+                            <li><i class="fa fa-plane" aria-hidden="true"/>Airline</li>
+                        </ul>
+                    </div>
+                </section>
+
+                <section id="tinh-nang" class="jl-section jl-container" aria-labelledby="jl-feature-title">
+                    <p class="jl-label">Gợi ý giải pháp ERP</p>
+                    <h2 id="jl-feature-title">Cửa hàng bạn đang <em>vướng ở đâu?</em></h2>
+                    <div class="jl-choices" role="tablist" aria-label="Chọn vấn đề để xem gợi ý">
+                        <button type="button" id="jl-orders" role="tab" class="active"
+                                data-bs-toggle="tab" data-bs-target="#jl-orders-advice"
+                                aria-controls="jl-orders-advice" aria-selected="true">
+                            <img src="/jadt_landing/static/src/img/orders.webp" width="960" height="720" loading="lazy" alt=""/>
+                            <span>Đơn bị ghi hai lần<i class="fa fa-chevron-down" aria-hidden="true"/></span>
+                        </button>
+                        <button type="button" id="jl-stock" role="tab"
+                                data-bs-toggle="tab" data-bs-target="#jl-stock-advice"
+                                aria-controls="jl-stock-advice" aria-selected="false">
+                            <img src="/jadt_landing/static/src/img/stock.webp" width="960" height="720" loading="lazy" alt=""/>
+                            <span>Kho còn, web báo hết<i class="fa fa-chevron-down" aria-hidden="true"/></span>
+                        </button>
+                        <button type="button" id="jl-payment" role="tab"
+                                data-bs-toggle="tab" data-bs-target="#jl-payment-advice"
+                                aria-controls="jl-payment-advice" aria-selected="false">
+                            <img src="/jadt_landing/static/src/img/payment.webp" width="960" height="720" loading="lazy" alt=""/>
+                            <span>Tiền về lệch hóa đơn<i class="fa fa-chevron-down" aria-hidden="true"/></span>
+                        </button>
+                    </div>
+                    <div class="tab-content jl-advice">
+                        <div class="tab-pane active" id="jl-orders-advice" role="tabpanel" tabindex="0" aria-labelledby="jl-orders">
+                            <div>
+                                <h3>Kiểm tra mã đơn theo kênh bán</h3>
+                                <p>Bắt đầu với kênh hay gửi lại đơn. JADT đối chiếu mã gốc và nội dung mỗi lần gửi. Nếu số lượng thay đổi, Odoo báo để nhân viên kiểm tra trước khi đóng gói.</p>
+                            </div>
+                            <a href="/contactus?subject=T%C6%B0%20v%E1%BA%A5n%20ch%E1%BB%91ng%20tr%C3%B9ng%20%C4%91%C6%A1n" class="jl-button">Tư vấn cho tôi <span class="jl-arrow jl-diagonal" aria-hidden="true"/></a>
+                        </div>
+                        <div class="tab-pane" id="jl-stock-advice" role="tabpanel" tabindex="0" aria-labelledby="jl-stock">
+                            <div>
+                                <h3>Ghép mã sản phẩm trước khi đồng bộ</h3>
+                                <p>Chọn một mặt hàng hay lệch tồn. Ghép mã trên từng cửa hàng với đúng sản phẩm trong Odoo, rồi so số lượng sau một lần xuất kho. Mã chưa khớp sẽ được báo để kiểm tra.</p>
+                            </div>
+                            <a href="/contactus?subject=T%C6%B0%20v%E1%BA%A5n%20%C4%91%E1%BB%93ng%20b%E1%BB%99%20t%E1%BB%93n%20kho" class="jl-button">Tư vấn cho tôi <span class="jl-arrow jl-diagonal" aria-hidden="true"/></a>
+                        </div>
+                        <div class="tab-pane" id="jl-payment-advice" role="tabpanel" tabindex="0" aria-labelledby="jl-payment">
+                            <div>
+                                <h3>Đối soát theo mã giao dịch</h3>
+                                <p>Bắt đầu với một hóa đơn đã phát hành. Gắn khoản thu theo mã giao dịch để kế toán thấy ngay phần chênh lệch và kiểm tra trước khi xác nhận.</p>
+                            </div>
+                            <a href="/contactus?subject=T%C6%B0%20v%E1%BA%A5n%20%C4%91%E1%BB%91i%20so%C3%A1t%20thanh%20to%C3%A1n" class="jl-button">Tư vấn cho tôi <span class="jl-arrow jl-diagonal" aria-hidden="true"/></a>
+                        </div>
+                    </div>
+                </section>
+
+                <section id="cach-hoat-dong" class="jl-process" aria-labelledby="jl-process-title">
+                    <div class="jl-container jl-section jl-split">
+                        <div>
+                            <p class="jl-label">Thử với một đơn mẫu</p>
+                            <h2 id="jl-process-title">Theo dấu đơn <em>WS-1024</em></h2>
+                            <div class="jl-steps" role="tablist" aria-label="Các bước xử lý đơn hàng" aria-orientation="vertical">
+                                <button type="button" id="jl-order" role="tab" class="active" data-bs-toggle="tab"
+                                        data-bs-target="#jl-received" aria-controls="jl-received" aria-selected="true">
+                                    <span>1</span>Khách mua một mô hình
+                                </button>
+                                <button type="button" id="jl-register" role="tab" data-bs-toggle="tab"
+                                        data-bs-target="#jl-recorded" aria-controls="jl-recorded" aria-selected="false">
+                                    <span>2</span>Cửa hàng gửi lại đơn
+                                </button>
+                                <button type="button" id="jl-sync" role="tab" data-bs-toggle="tab"
+                                        data-bs-target="#jl-updated" aria-controls="jl-updated" aria-selected="false">
+                                    <span>3</span>Kho giao hàng
+                                </button>
+                            </div>
+                        </div>
+                        <div class="jl-receipt">
+                            <div class="jl-ticket-title"><strong>WibuStore</strong><span>WS-1024</span></div>
+                            <div class="tab-content">
+                                <div id="jl-received" role="tabpanel" aria-labelledby="jl-order" tabindex="0" class="tab-pane active">
+                                    <h3>Odoo nhận đơn mới</h3>
+                                    <p>WibuStore gửi mã đơn và thông tin sản phẩm. Odoo tạo báo giá để nhân viên kiểm tra.</p>
+                                    <dl>
+                                        <dt>Sản phẩm</dt><dd>Mô hình phi hành gia</dd>
+                                        <dt>Số lượng</dt><dd>1</dd>
+                                        <dt>Trạng thái</dt><dd>Chờ xác nhận</dd>
+                                    </dl>
+                                </div>
+                                <div id="jl-recorded" role="tabpanel" aria-labelledby="jl-register" tabindex="0" class="tab-pane">
+                                    <h3>Gửi hai lần, chỉ ghi một đơn</h3>
+                                    <p>Do mạng chập chờn, WibuStore gửi lại cùng nội dung. Odoo nhận ra mã cũ và trả về đơn đã có.</p>
+                                    <dl>
+                                        <dt>Số lần gửi</dt><dd>2</dd>
+                                        <dt>Đơn ghi nhận</dt><dd>1</dd>
+                                        <dt>Cần giao</dt><dd>1 mô hình</dd>
+                                    </dl>
+                                </div>
+                                <div id="jl-updated" role="tabpanel" aria-labelledby="jl-sync" tabindex="0" class="tab-pane">
+                                    <h3>Còn 11 mô hình trong kho</h3>
+                                    <p>Nhân viên xác nhận đơn và xuất một chiếc. WibuStore lấy số tồn mới ở lần đồng bộ tiếp theo.</p>
+                                    <dl>
+                                        <dt>Tồn đầu</dt><dd>12</dd>
+                                        <dt>Đã xuất</dt><dd>1</dd>
+                                        <dt>Còn lại</dt><dd>11</dd>
+                                    </dl>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section id="gop-y" class="jl-container jl-section jl-opinions" aria-labelledby="jl-opinions-title">
+                    <p class="jl-label">Góc nhìn khách hàng</p>
+                    <h2 id="jl-opinions-title">Chuyện ở <em>cửa hàng</em></h2>
+                    <p class="jl-caption">Nhân vật và lời nhận xét dưới đây được dựng để minh họa trải nghiệm sử dụng.</p>
+                    <div class="jl-reviews">
+                        <figure>
+                            <blockquote>“Khách nhắn hỏi đơn cũ, mình tìm bằng chính mã họ gửi. Trước đây mình phải lục lại cả đoạn chat.”</blockquote>
+                            <figcaption>
+                                <span class="jl-portrait" aria-hidden="true"/>
+                                <span><strong>Minh Anh</strong>Chủ cửa hàng thời trang</span>
+                            </figcaption>
+                        </figure>
+                        <figure>
+                            <blockquote>“Lần đầu ghép mã hàng hơi mất công. Giờ xuất kho xong, mình biết cần kiểm tra mặt hàng nào trên web.”</blockquote>
+                            <figcaption>
+                                <span class="jl-portrait jl-middle" aria-hidden="true"/>
+                                <span><strong>Quốc Huy</strong>Phụ trách kho</span>
+                            </figcaption>
+                        </figure>
+                        <figure>
+                            <blockquote>“Cuối ngày, tôi xem các khoản lệch trước. Tôi muốn có thêm chỗ ghi lý do ngay cạnh số tiền cần kiểm tra.”</blockquote>
+                            <figcaption>
+                                <span class="jl-portrait jl-last" aria-hidden="true"/>
+                                <span><strong>Cô Lan</strong>Kế toán cửa hàng</span>
+                            </figcaption>
+                        </figure>
+                    </div>
+                    <a class="jl-more" href="/contactus?subject=G%C3%B3p%20%C3%BD%20v%E1%BB%81%20JADT">Gửi góp ý của bạn <span class="jl-arrow jl-diagonal" aria-hidden="true"/></a>
+                </section>
+
+                <section id="hoi-dap" class="jl-section jl-split jl-container" aria-labelledby="jl-faq-title">
+                    <div>
+                        <p class="jl-label">Hỏi đáp</p>
+                        <h2 id="jl-faq-title">Trước khi <em>kết nối</em></h2>
+                    </div>
+                    <div class="jl-faq">
+                        <details>
+                            <summary>Cửa hàng có cần đổi website đang dùng?</summary>
+                            <p>Bạn tiếp tục dùng giỏ hàng và trang thanh toán hiện tại. Đội kỹ thuật kết nối kênh bán với Odoo, sau đó ghép mã sản phẩm giữa hai hệ thống.</p>
+                        </details>
+                        <details>
+                            <summary>Đơn bán lẻ và vé máy bay khác nhau thế nào?</summary>
+                            <p>WibuStore và OnlineMarket gửi đơn theo sản phẩm. Với Airline, mã đặt chỗ xác định đơn, số lượng là số hành khách. Hệ thống đặt vé quản lý chỗ trên chuyến bay.</p>
+                        </details>
+                        <details>
+                            <summary>Nếu cửa hàng gửi lại mã cũ nhưng đổi số lượng?</summary>
+                            <p>Odoo báo xung đột và giữ đơn đã ghi nhận. Nhân viên có thể tra mã đơn trong nhật ký để đối chiếu với cửa hàng.</p>
+                        </details>
+                        <details>
+                            <summary>Khi đồng bộ gặp lỗi, ai xử lý?</summary>
+                            <p>Các tác vụ nền có thể tự thử lại. Với lỗi kéo dài, người phụ trách xem cảnh báo, kiểm tra nguyên nhân và chạy lại tác vụ sau khi sửa.</p>
+                        </details>
+                    </div>
+                </section>
+
+                <section class="jl-final" aria-labelledby="jl-final-title">
+                    <div class="jl-container">
+                        <h2 id="jl-final-title">Cửa hàng của bạn <em>bán ở đâu?</em></h2>
+                        <a class="jl-button" href="/contactus">Trao đổi với JADT <span class="jl-arrow jl-diagonal" aria-hidden="true"/></a>
+                    </div>
+                </section>
+                <t t-call="jadt_landing.footer"/>
+            </div>
+        </xpath>
+    </template>
+    <template id="landing_contact" inherit_id="website.contactus" name="JADT Contact">
+        <xpath expr="//t[@t-call='website.layout']" position="attributes">
+            <attribute name="no_header">True</attribute>
+            <attribute name="no_footer">True</attribute>
+            <attribute name="title.f">Liên hệ JADT</attribute>
+        </xpath>
+        <xpath expr="//div[@id='wrap']" position="attributes">
+            <attribute name="class">jadt-landing</attribute>
+            <attribute name="lang">vi</attribute>
+        </xpath>
+        <xpath expr="//div[@id='wrap']/section[hasclass('s_title')]" position="replace">
+            <t t-call="jadt_landing.header"/>
+            <section class="jl-container jl-section jl-split jl-contact-page">
+                <div t-if="request.params.get('subject') == 'Góp ý về JADT'">
+                    <p class="jl-label">Góp ý cho JADT</p>
+                    <h1>Bạn muốn chúng tôi <em>cải thiện điều gì?</em></h1>
+                    <p class="jl-lead">Hãy kể một tình huống bạn gặp khi sử dụng JADT và điều bạn mong đợi. Góp ý được gửi riêng đến đội ngũ JADT.</p>
+                </div>
+                <div t-else="">
+                    <p class="jl-label">Liên hệ JADT</p>
+                    <h1>Cùng xem một đơn <em>của cửa hàng bạn.</em></h1>
+                    <p class="jl-lead">Bạn đang bán trên kênh nào? Hãy kể cho chúng tôi bước nào đang tốn thời gian nhất để đội ngũ JADT chuẩn bị buổi trao đổi.</p>
+                </div>
+            </section>
+            <t t-call="jadt_landing.footer"/>
+        </xpath>
+        <xpath expr="//section[hasclass('jl-contact-page')]" position="inside">
+            <xpath expr="//section[hasclass('s_website_form')]" position="move"/>
+        </xpath>
+        <xpath expr="//div[@id='wrap']/section[hasclass('s_text_block')]" position="replace"/>
+        <xpath expr="//form[@id='contactus_form']" position="attributes">
+            <attribute name="data-success-mode">message</attribute>
+        </xpath>
+        <xpath expr="//form[@id='contactus_form']" position="after">
+            <div class="s_website_form_end_message d-none" role="status">
+                <h2>Cảm ơn bạn!</h2>
+                <p>JADT đã nhận yêu cầu và sẽ liên hệ qua thông tin bạn cung cấp.</p>
+                <a class="jl-more" href="/">Trở về trang chủ</a>
+            </div>
+        </xpath>
+        <xpath expr="//label[@for='contact1']/span[hasclass('s_website_form_label_content')]" position="replace">
+            <span class="s_website_form_label_content">Họ và tên</span>
+        </xpath>
+        <xpath expr="//label[@for='contact2']/span[hasclass('s_website_form_label_content')]" position="replace">
+            <span class="s_website_form_label_content">Số điện thoại</span>
+        </xpath>
+        <xpath expr="//label[@for='contact3']/span[hasclass('s_website_form_label_content')]" position="replace">
+            <span class="s_website_form_label_content">Email</span>
+        </xpath>
+        <xpath expr="//label[@for='contact4']/span[hasclass('s_website_form_label_content')]" position="replace">
+            <span class="s_website_form_label_content">Cửa hàng hoặc công ty</span>
+        </xpath>
+        <xpath expr="//label[@for='contact5']/span[hasclass('s_website_form_label_content')]" position="replace">
+            <span class="s_website_form_label_content">Chủ đề</span>
+        </xpath>
+        <xpath expr="//label[@for='contact6']/span[hasclass('s_website_form_label_content')]" position="replace">
+            <span class="s_website_form_label_content">Nội dung</span>
+        </xpath>
+        <xpath expr="//textarea[@id='contact6']" position="attributes">
+            <attribute name="rows">4</attribute>
+        </xpath>
+        <xpath expr="//a[hasclass('s_website_form_send')]" position="replace">
+            <a href="#" role="button" class="jl-button s_website_form_send">Gửi đến JADT <span class="jl-arrow" aria-hidden="true"/></a>
+        </xpath>
+    </template>
+</odoo>

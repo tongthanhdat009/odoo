@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import math
 import secrets
 import time
 import uuid
@@ -229,7 +230,7 @@ def service_order_push(env, channel_code, api_key, body):
     return ({'success': True, 'data': {'order': order.name}}, 201, info)
 
 
-def service_stock(env, channel_code, api_key, sku):
+def service_stock(env, channel_code, api_key, sku, *, report=None):
     """Stock lookup. Returns (response_dict, http_status, audit_info). Never raises."""
     info = _new_audit_info(None, sku if isinstance(sku, str) else '', '')
     channel = _get_channel(env, channel_code, api_key)
@@ -249,6 +250,19 @@ def service_stock(env, channel_code, api_key, sku):
     if not resolved:
         # Never report 0 for an unknown SKU: shops would zero their local stock.
         return (*_fail('unknown_sku', _('SKU not found: %s') % sku, False), info)
+    if report is not None:
+        shop_qty = report.get('shop_qty')
+        try:
+            valid_qty = type(shop_qty) in (int, float) and 0 <= shop_qty and math.isfinite(shop_qty)
+        except OverflowError:
+            valid_qty = False
+        if not valid_qty:
+            return (*_fail('bad_request', _('shop_qty must be a non-negative number.')), info)
+        try:
+            data = env['channel.sync.alert'].sudo()._record_stock_check(channel, sku, product, shop_qty)
+        except UserError as exc:
+            return (*_fail('conflict', str(exc), True), info)
+        return ({'success': True, 'data': data}, 200, info)
     qty = Product._channel_free_qty(channel, sku, product=product)
     return ({'success': True, 'data': {'sku': sku, 'qty': qty}}, 200, info)
 
@@ -284,9 +298,10 @@ def _parse_catalog_params(params):
 
 def _serialize_product(env, channel, product, external_by_product):
     company = channel.company_id
+    sku = external_by_product.get(product.id, product.default_code or '')
     return {
         'product_id': product.id,
-        'sku': external_by_product.get(product.id, product.default_code or ''),
+        'sku': sku,
         'default_code': product.default_code or '',
         'name': product.name,
         'description_sale': product.description_sale or '',
@@ -294,7 +309,7 @@ def _serialize_product(env, channel, product, external_by_product):
         'currency': company.currency_id.name,
         'uom': product.uom_id.name,
         'active': product.active,
-        'qty': float(product.free_qty if 'free_qty' in product else product.qty_available),
+        'qty': product._channel_free_qty(channel, sku, product=product) if channel.scope_stock else None,
         'write_date': fields.Datetime.to_string(product.write_date) + 'Z' if product.write_date else None,
     }
 
@@ -320,7 +335,7 @@ def service_catalog(env, channel_code, api_key, params):
         return (*_fail('bad_request', str(exc), False), info)
     if _rate_limited(env, channel):
         return (*_fail('rate_limited', _('Rate limit exceeded, retry later.'), True), info)
-    Product = env['product.product'].sudo().with_company(channel.company_id)
+    Product = env['product.product'].sudo().with_context(allowed_company_ids=[channel.company_id.id])
     domain = [('sale_ok', '=', True),
               '|', ('company_id', '=', False),
               ('company_id', '=', channel.company_id.id)]
@@ -368,7 +383,7 @@ def service_product(env, channel_code, api_key, sku):
     info['ref'] = sku
     if _rate_limited(env, channel):
         return (*_fail('rate_limited', _('Rate limit exceeded, retry later.'), True), info)
-    Product = env['product.product'].sudo().with_company(channel.company_id)
+    Product = env['product.product'].sudo().with_context(allowed_company_ids=[channel.company_id.id])
     product = Product._channel_resolve(channel, sku)
     if not product or not product.sale_ok:
         return (*_fail('not_found', _('SKU not found: %s') % sku, False), info)
@@ -542,9 +557,6 @@ def service_return(env, channel_code, api_key, external_id, payload):
 def service_reconcile(env, channel_code, api_key, body):
     """Ordinary reconciliation report: shops POST (transaction_ref, amount).
     No VNPay/bank auto-settlement: only match/confirm against posted docs."""
-    from odoo.addons.multi_channel_base.models.channel_reconcile import (
-        ChannelPaymentReconcile,
-    )
     info = _new_audit_info(None, '', '')
     channel = _get_channel(env, channel_code, api_key)
     info['channel'] = channel
@@ -554,12 +566,17 @@ def service_reconcile(env, channel_code, api_key, body):
         return (*_forbidden('order_read'), info)
     if not isinstance(body, dict):
         return (*_fail('bad_request', _('Body must be a JSON object.'), False), info)
-    ref = (body.get('transaction_ref') or '').strip()
+    ref = body.get('transaction_ref')
+    ref = ref.strip() if isinstance(ref, str) else ''
+    if not isinstance(body.get('invoice') or '', str) or not isinstance(body.get('note') or '', str):
+        return (*_fail('bad_request', _('invoice and note must be strings.')), info)
+    if isinstance(body.get('amount'), bool):
+        return (*_fail('bad_request', _('Invalid amount.')), info)
     try:
         amount = float(body.get('amount', 0))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return (*_fail('bad_request', _('Invalid amount.'), False), info)
-    if not ref or len(ref) > 64 or amount <= 0:
+    if not ref or len(ref) > 64 or not math.isfinite(amount) or amount <= 0:
         return (*_fail('bad_request', _('transaction_ref and amount > 0 required.'), False), info)
     info['ref'] = ref
     if _rate_limited(env, channel):
@@ -567,18 +584,25 @@ def service_reconcile(env, channel_code, api_key, body):
     Recon = env['channel.payment.reconcile'].sudo()
     existing = Recon.search([
         ('channel_id', '=', channel.id), ('transaction_ref', '=', ref)], limit=1)
-    invoice = env['account.move'].sudo().search([
-        ('name', '=', body.get('invoice') or ''),
-        ('company_id', '=', channel.company_id.id),
-        ('move_type', '=', 'out_invoice'),
-    ], limit=1) if body.get('invoice') else False
+    invoice = existing.invoice_id
+    invoice_name = (body.get('invoice') or '').strip()
+    if invoice_name:
+        invoice = env['account.move'].sudo().search([
+            ('name', '=', invoice_name),
+            ('company_id', '=', channel.company_id.id),
+            ('move_type', '=', 'out_invoice'),
+        ], limit=1)
     vals = {'channel_id': channel.id,
             'invoice_id': invoice.id if invoice else False,
             'transaction_ref': ref, 'amount': amount,
-            'currency_id': (invoice.currency_id.id if invoice
-                            else channel.company_id.currency_id.id),
-            'note': (body.get('note') or '')[:256]}
-    if existing:
+            'currency_id': existing.currency_id.id or channel.currency_id.id}
+    if 'note' in body:
+        vals['note'] = (body.get('note') or '')[:256]
+    if existing.state == 'confirmed':
+        if existing.invoice_id != invoice or existing.amount != amount:
+            return (*_fail('conflict', _('This transaction has already been confirmed.')), info)
+        rec = existing
+    elif existing:
         existing.write(vals)
         rec = existing
     else:
@@ -587,10 +611,8 @@ def service_reconcile(env, channel_code, api_key, body):
                 rec = Recon.create(vals)
         except Exception as exc:  # noqa: BLE001
             return (*_fail('validation', str(exc)[:500], False), info)
-    matched = bool(rec.invoice_id and rec.invoice_id.state == 'posted'
-                    and abs(rec.invoice_id.amount_total - amount) <= 0.01)
-    rec.write({'state': 'matched' if matched else 'pending'})
-    ChannelPaymentReconcile = ChannelPaymentReconcile  # keep import used
+    if rec.state != 'confirmed':
+        rec.state = rec._match_state()
     return ({'success': True, 'data': {'ref': ref, 'state': rec.state,
                                        'invoice': rec.invoice_id.name if rec.invoice_id else False}}, 200, info)
 
@@ -696,7 +718,7 @@ def service_ai_search(env, channel_code, api_key, query, limit='10'):
     if _rate_limited(env, channel):
         return (*_fail('rate_limited', _('Rate limit exceeded, retry later.'), True), info)
     tokens = [t.lower() for t in query.strip().split() if t]
-    Product = env['product.product'].sudo().with_company(channel.company_id)
+    Product = env['product.product'].sudo().with_context(allowed_company_ids=[channel.company_id.id])
     domain = [('sale_ok', '=', True),
               '|', ('company_id', '=', False),
               ('company_id', '=', channel.company_id.id)]
@@ -898,6 +920,18 @@ class ChannelApi(http.Controller):
             channel_code = request.httprequest.args.get('channel_code')
         response, status, info = service_stock(env, channel_code, api_key, sku)
         return self._respond(env, 'stock', response, status, info)
+
+    @http.route(['/api/channel/stock_check', '/api/v1/channel/stock_check'], type='http', auth='public', methods=['POST'], csrf=False)
+    def stock_check(self):
+        env = request.env
+        body, err = self._parse_body()
+        if err or not isinstance(body, dict):
+            response, status = err or _fail('bad_request', _('Body must be a JSON object.'))
+            return self._respond(env, 'stock_check', response, status, _new_audit_info(None, '', ''))
+        api_key = request.httprequest.headers.get('X-Channel-Key')
+        response, status, info = service_stock(
+            env, body.get('channel_code'), api_key, body.get('sku'), report=body)
+        return self._respond(env, 'stock_check', response, status, info)
 
     @http.route(['/api/channel/catalog', '/api/v1/channel/catalog'], type='http', auth='public', methods=['GET'], csrf=False)
     def catalog(self, **params):

@@ -103,7 +103,7 @@ class SaleOrderChannel(models.Model):
     def _channel_create_order(self, channel, external_id, items, customer, payment_method, note=''):
         # Build the whole order in the channel's company: the product/line
         # company check compares against env.companies, not the order company.
-        order_env = self.sudo().with_company(channel.company_id)
+        order_env = self.sudo().with_context(allowed_company_ids=[channel.company_id.id])
         Partner = order_env.env['res.partner']
         if payment_method not in PAYMENT_METHOD_CODES or payment_method == 'unknown':
             raise UserError(_('Invalid payment_method: %r', payment_method))
@@ -112,12 +112,14 @@ class SaleOrderChannel(models.Model):
         email = (customer.get('email') or '').strip() if isinstance(customer.get('email'), str) else ''
         phone = (customer.get('phone') or '').strip() if isinstance(customer.get('phone'), str) else ''
         partner = None
+        partner_domain = [('company_id', 'in', [False, channel.company_id.id])]
         if email:
-            partner = Partner.search([('email', '=', email)], limit=1)
+            partner = Partner.search(partner_domain + [('email', '=', email)], limit=1)
         if not partner and phone:
-            partner = Partner.search([('phone', '=', phone)], limit=1)
+            partner = Partner.search(partner_domain + [('phone', '=', phone)], limit=1)
         if not partner:
             partner = Partner.create({
+                'company_id': channel.company_id.id,
                 'name': customer.get('name') or _('Channel customer'),
                 'email': email or False,
                 'phone': phone or False,
@@ -154,8 +156,14 @@ class ProductProductChannel(models.Model):
         mapping = self.env['channel.product.map'].sudo().search(
             [('channel_id', '=', channel.id), ('external_sku', '=', sku)], limit=1)
         if mapping:
-            return mapping.product_id
-        return self.sudo().search([('default_code', '=', sku)], limit=1)
+            product = mapping.product_id
+            if product.company_id and product.company_id != channel.company_id:
+                return None
+            return product
+        return self.sudo().search([
+            ('default_code', '=', sku),
+            ('company_id', 'in', [False, channel.company_id.id]),
+        ], limit=1)
 
     def _channel_lookup(self, channel, sku):
         """Return (product_or_None, resolved) for one SKU on this channel.
@@ -172,5 +180,5 @@ class ProductProductChannel(models.Model):
             product = self._channel_resolve(channel, sku)
         if not product:
             return 0.0
-        product = product.with_company(channel.company_id)
-        return float(product.free_qty if 'free_qty' in product else product.qty_available)
+        # Stock aggregates all allowed warehouses. with_company() adds to that set.
+        return product.with_context({}, allowed_company_ids=[channel.company_id.id]).free_qty

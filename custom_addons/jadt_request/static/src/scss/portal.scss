@@ -1,0 +1,106 @@
+.jadt-portal {
+    --jr-ink: #133b32;
+    --jr-accent: #b44120;
+    --jr-line: #dcdcd0;
+    max-width: 56rem;
+    margin: 1rem auto;
+    color: var(--jr-ink);
+    font: 400 1rem/1.6 "JADT Inter", Arial, sans-serif;
+    overflow-wrap: anywhere;
+
+    h1, h2 {
+        color: inherit;
+        font-family: inherit;
+        font-weight: 675;
+        letter-spacing: -0.035em;
+    }
+
+    h1 {
+        margin: 0;
+        font-size: clamp(1.6rem, 4vw, 2.25rem);
+    }
+
+    h2 {
+        font-size: 1.25rem;
+    }
+
+    small, .form-text {
+        color: #45564d;
+    }
+
+    a, .jr-team {
+        color: var(--jr-accent);
+    }
+
+    :focus-visible, .btn-check:focus-visible + label {
+        outline: 3px solid #e58a21;
+        outline-offset: 3px;
+    }
+
+    .jr-panel {
+        padding: clamp(1rem, 3vw, 1.65rem);
+        border: 1px solid var(--jr-line);
+        border-radius: 1rem;
+        background: #fcf9ef;
+    }
+
+    .jr-row + .jr-row {
+        border-top: 1px solid var(--jr-line);
+    }
+
+    .jr-link {
+        padding: clamp(1rem, 3vw, 1.65rem);
+        color: inherit;
+        text-decoration: none;
+
+        &:hover h2 {
+            text-decoration: underline;
+            color: var(--jr-accent);
+        }
+    }
+
+    .jr-status {
+        border-radius: 2rem;
+        padding: 0.2rem 0.75rem;
+        background: #e3eae6;
+        font-size: 0.875rem;
+        font-weight: 600;
+
+        &.jr-waiting {
+            color: #8a321b;
+            background: #fce3d6;
+        }
+
+        &.jr-progress {
+            color: #20496b;
+            background: #dcedf9;
+        }
+
+        &.jr-done {
+            background: #cef0d7;
+        }
+    }
+
+    .jr-text {
+        white-space: pre-wrap;
+    }
+
+    .jr-action, .btn-check:checked + label {
+        background: var(--jr-ink);
+        color: white;
+        border-color: var(--jr-ink);
+    }
+
+    .jr-action {
+        display: inline-block;
+        padding: 0.75rem 1.25rem;
+        border: 0;
+        border-radius: 3rem;
+        text-decoration: none;
+        font-weight: 590;
+
+        &:hover {
+            background: #276151;
+        }
+    }
+}

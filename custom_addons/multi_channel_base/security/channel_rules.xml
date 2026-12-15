@@ -7,6 +7,21 @@
         <field name="domain_force">['|', ('company_id', '=', False), ('company_id', 'in', company_ids)]</field>
         <field name="groups" eval="[(4, ref('base.group_user'))]"/>
     </record>
+    <record id="rule_channel_map_company" model="ir.rule">
+        <field name="name">SKU maps: own channel companies</field>
+        <field name="model_id" ref="model_channel_product_map"/>
+        <field name="domain_force">[('channel_id.company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_channel_suggestion_company" model="ir.rule">
+        <field name="name">Suggestions: own channel companies</field>
+        <field name="model_id" ref="model_channel_ai_suggestion"/>
+        <field name="domain_force">[('channel_id.company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_channel_trace_company" model="ir.rule">
+        <field name="name">Agent traces: own channel companies</field>
+        <field name="model_id" ref="model_channel_agent_trace"/>
+        <field name="domain_force">[('channel_id.company_id', 'in', company_ids)]</field>
+    </record>
     <record id="rule_channel_job_company" model="ir.rule">
         <field name="name">Jobs: own channel companies</field>
         <field name="model_id" ref="model_channel_sync_job"/>

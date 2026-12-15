@@ -1,7 +1,9 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
+import math
+
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 
 
 class ChannelPaymentReconcile(models.Model):
@@ -33,20 +35,38 @@ class ChannelPaymentReconcile(models.Model):
         'unique(channel_id, transaction_ref)',
         'Transaction ref already reconciled for this channel.')
 
-    @api.constrains('amount')
-    def _check_amount(self):
+    @api.constrains('amount', 'channel_id', 'invoice_id', 'currency_id', 'state')
+    def _check_report(self):
         for rec in self:
-            if rec.amount <= 0:
+            if not math.isfinite(rec.amount) or rec.amount <= 0:
                 raise UserError(_('Reconcile amount must be > 0.'))
+            invoice = rec.invoice_id
+            if invoice and (invoice.company_id != rec.channel_id.company_id or invoice.move_type != 'out_invoice'):
+                raise ValidationError(_('Select a customer invoice from the channel company.'))
+            if rec.state == 'confirmed' and rec._match_state() != 'matched':
+                raise ValidationError(_('Confirmation requires a matching posted invoice.'))
+
+    def _match_state(self):
+        self.ensure_one()
+        invoice = self.invoice_id
+        if not invoice or invoice.state != 'posted':
+            return 'pending'
+        if invoice.company_id != self.channel_id.company_id or invoice.move_type != 'out_invoice':
+            return 'mismatch'
+        if self.currency_id != self.channel_id.currency_id or invoice.currency_id != self.currency_id:
+            return 'mismatch'
+        if invoice.currency_id.compare_amounts(invoice.amount_total, self.amount):
+            return 'mismatch'
+        return 'matched'
 
     def action_confirm(self):
         for rec in self:
             if rec.state not in ('matched', 'mismatch', 'pending'):
                 raise UserError(_('Only pending/matched/mismatch can be confirmed.'))
-            if rec.invoice_id and abs(rec.invoice_id.amount_total - rec.amount) > 0.01:
-                rec.state = 'mismatch'
-                continue
-            rec.state = 'confirmed'
+            state = rec._match_state()
+            if state == 'pending':
+                raise UserError(_('Select a posted customer invoice before confirmation.'))
+            rec.state = 'confirmed' if state == 'matched' else state
 
     def action_reset(self):
         self.write({'state': 'pending'})
@@ -54,13 +74,10 @@ class ChannelPaymentReconcile(models.Model):
     @api.model
     def _cron_auto_match(self, limit=200):
         """Match pending refs to posted invoices by amount + company."""
-        pending = self.search([('state', '=', 'pending')], limit=limit)
+        pending = self.search([('state', '=', 'pending'), ('invoice_id.state', '=', 'posted')], limit=limit)
         matched = 0
         for rec in pending:
-            inv = rec.invoice_id
-            if inv and inv.state == 'posted' \
-                    and abs(inv.amount_total - rec.amount) <= 0.01 \
-                    and inv.company_id == rec.company_id:
-                rec.state = 'matched'
+            rec.state = rec._match_state()
+            if rec.state == 'matched':
                 matched += 1
         return matched

@@ -1,0 +1,183 @@
+<odoo>
+    <record id="view_request_form" model="ir.ui.view">
+        <field name="name">jadt.request.form</field>
+        <field name="model">jadt.request</field>
+        <field name="arch" type="xml">
+            <form create="0" duplicate="0" delete="0">
+                <header>
+                    <button name="action_take" type="object" string="Nhận xử lý" class="btn-primary"
+                            invisible="user_id or state == 'done'"/>
+                    <button name="action_compose" type="object" string="Phản hồi khách" class="btn-primary"
+                            invisible="state == 'done'"/>
+                    <field name="state" widget="statusbar" options="{'clickable': 1}"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="name"/> <field name="priority" widget="priority"/></h1>
+                        <h2><field name="subject"/></h2>
+                    </div>
+                    <group>
+                        <group string="Khách liên hệ">
+                            <field name="contact_name"/>
+                            <field name="company_name"/>
+                            <field name="phone" widget="phone"/>
+                            <field name="email" widget="email"/>
+                            <field name="partner_id" groups="jadt_request.group_request_manager" readonly="partner_id" force_save="1"
+                                   help="Xác minh danh tính trước khi liên kết. Chủ tài khoản này sẽ xem được nội dung và tài liệu."/>
+                            <field name="partner_id" groups="!jadt_request.group_request_manager" readonly="1"/>
+                        </group>
+                        <group string="Tiếp nhận">
+                            <field name="kind"/>
+                            <field name="topic"/>
+                            <field name="user_id" widget="many2one_avatar_user" options="{'no_create': True}"/>
+                            <field name="deadline"/>
+                            <field name="website_id"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                        </group>
+                    </group>
+                    <group string="Nội dung ban đầu">
+                        <field name="description" nolabel="1"/>
+                    </group>
+                    <notebook>
+                        <page name="dialogue" string="Trao đổi với khách">
+                            <field name="reply_ids" nolabel="1">
+                                <list create="0" edit="0" delete="0">
+                                    <field name="create_date" string="Thời gian"/>
+                                    <field name="from_customer"/>
+                                    <field name="body"/>
+                                    <field name="attachment_ids" widget="many2many_binary"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page name="assistant" string="Trợ lý">
+                            <button name="action_suggest" type="object" class="btn-secondary" string="Phân loại và soạn nháp" invisible="state == 'done'"/>
+                            <group invisible="not ai_draft">
+                                <field name="ai_source"/>
+                                <field name="ai_topic"/>
+                                <field name="ai_summary"/>
+                                <field name="ai_draft"/>
+                            </group>
+                            <button name="action_review_draft" type="object" string="Chỉnh sửa và duyệt" class="btn-primary"
+                                    invisible="not ai_draft or state == 'done'"/>
+                        </page>
+                        <page name="results" string="Kết quả">
+                            <group>
+                                <field name="create_date" string="Tiếp nhận lúc"/>
+                                <field name="first_response_at"/>
+                                <field name="closed_at"/>
+                                <field name="rating" invisible="not rating"/>
+                                <field name="rating_comment" invisible="not rating"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+    <record id="view_compose_form" model="ir.ui.view">
+        <field name="name">jadt.request.compose.form</field>
+        <field name="model">jadt.request.compose</field>
+        <field name="arch" type="xml">
+            <form>
+                <group>
+                    <field name="request_id" string="Yêu cầu"/>
+                    <field name="body" placeholder="Kiểm tra nội dung trước khi gửi cho khách…"/>
+                </group>
+                <footer>
+                    <button string="Gửi phản hồi" type="object" name="action_send" class="btn-primary"/>
+                    <button string="Hủy" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    <record id="view_request_list" model="ir.ui.view">
+        <field name="name">jadt.request.list</field>
+        <field name="model">jadt.request</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0" decoration-muted="state == 'done'">
+                <field name="priority" widget="priority"/>
+                <field name="name"/>
+                <field name="kind"/>
+                <field name="subject"/>
+                <field name="contact_name"/>
+                <field name="topic"/>
+                <field name="user_id" widget="many2one_avatar_user"/>
+                <field name="create_date" optional="hide"/>
+                <field name="deadline" decoration-danger="deadline &lt; now and state in ('new','progress')"/>
+                <field name="state" widget="badge" decoration-info="state == 'new'" decoration-success="state == 'done'"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_request_kanban" model="ir.ui.view">
+        <field name="name">jadt.request.kanban</field>
+        <field name="model">jadt.request</field>
+        <field name="arch" type="xml">
+            <kanban default_group_by="state" create="0" group_create="0" group_edit="0" group_delete="0">
+                <templates>
+                    <t t-name="card">
+                        <div class="d-flex align-items-center gap-2">
+                            <field name="name" class="text-muted"/>
+                            <field name="kind" widget="badge" class="ms-auto"/>
+                        </div>
+                        <field name="subject" class="fw-bold fs-5 my-1"/>
+                        <field name="contact_name"/>
+                        <field name="deadline" widget="remaining_days" invisible="state == 'done'"/>
+                        <footer>
+                            <field name="priority" widget="priority"/>
+                            <field name="activity_ids" widget="kanban_activity"/>
+                            <field name="user_id" class="ms-auto" widget="many2one_avatar_user"/>
+                        </footer>
+                    </t>
+                </templates>
+                <field name="state"/>
+            </kanban>
+        </field>
+    </record>
+    <record id="view_request_search" model="ir.ui.view">
+        <field name="name">jadt.request.search</field>
+        <field name="model">jadt.request</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="subject"/>
+                <field name="contact_name"/>
+                <field name="email"/>
+                <field name="kind"/>
+                <field name="topic"/>
+                <field name="user_id"/>
+                <filter name="mine" string="Của tôi" domain="[('user_id', '=', uid)]"/>
+                <filter name="unassigned" string="Chưa phân công" domain="[('user_id','=',False),('state','!=','done')]"/>
+                <separator/>
+                <filter name="late" string="Quá hạn" domain="[('state','in',['new','progress']),('deadline','&lt;', 'now')]"/>
+                <filter name="feedback" string="Góp ý riêng" domain="[('kind','=','feedback')]" groups="jadt_request.group_request_feedback"/>
+                <separator/>
+                <filter name="date" string="Ngày nhận" date="create_date"/>
+                <group>
+                    <filter name="by_kind" string="Loại yêu cầu" context="{'group_by':'kind'}"/>
+                    <filter name="by_owner" string="Phụ trách" context="{'group_by':'user_id'}"/>
+                    <filter name="by_topic" string="Nhu cầu" context="{'group_by':'topic'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+    <record id="action_requests" model="ir.actions.act_window">
+        <field name="name">Yêu cầu khách hàng</field>
+        <field name="res_model">jadt.request</field>
+        <field name="view_mode">kanban,list,form,activity,pivot,graph</field>
+        <field name="path">jadt-requests</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Chưa có yêu cầu</p>
+            <p>Yêu cầu từ <a href="/contactus">trang liên hệ</a> sẽ xuất hiện tại đây.</p>
+        </field>
+    </record>
+    <record id="action_dashboard" model="ir.actions.client">
+        <field name="name">Tổng quan tiếp nhận</field>
+        <field name="tag">jadt_request.dashboard</field>
+        <field name="path">jadt-overview</field>
+    </record>
+    <menuitem id="menu_root" name="Yêu cầu JADT" groups="group_request_user" sequence="12"/>
+    <menuitem id="menu_requests" name="Hộp tiếp nhận" parent="menu_root" action="action_requests" sequence="1"/>
+    <menuitem id="menu_dashboard" name="Tổng quan" parent="menu_root" action="action_dashboard" groups="group_request_manager" sequence="2"/>
+</odoo>

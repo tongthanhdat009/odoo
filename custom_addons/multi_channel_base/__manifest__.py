@@ -2,7 +2,7 @@
 
 {
     'name': 'Multi Channel Base',
-    'version': '19.0.1.8.0',
+    'version': '19.0.1.9.0',
     'category': 'Sales/Sales',
     'summary': 'Odoo master for external ecom channels (order push + stock pull)',
     'description': """

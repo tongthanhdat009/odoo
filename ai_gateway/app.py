@@ -1,24 +1,30 @@
 """FastAPI gateway: LLM + allowlisted Odoo tools. Odoo stays source of truth."""
 import json
 import os
+import secrets
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from fastapi.security import APIKeyHeader
 
 from .agent import Agent, AgentBudgetExceeded
-from .llm import FakeLLM, LLMClient
+from .llm import FakeLLM, LLMClient, LLMError
 from .odoo_client import OdooAPIError, OdooChannelClient
+from .request_draft import DraftInput, RequestDraft, make_draft
 
 app = FastAPI(title='channel-ai-gateway')
+gateway_header = APIKeyHeader(name='X-Gateway-Key', auto_error=False)
 
 
 def _gateway_key():
     return os.environ.get('GATEWAY_API_KEY', '')
 
 
-def _check_key(key):
+def _check_key(key, *, required=False):
     want = _gateway_key()
-    if want and key != want:
+    if required and not want.strip():
+        raise HTTPException(status_code=503, detail='gateway unavailable')
+    if want and not secrets.compare_digest(key.encode(), want.encode()):
         raise HTTPException(status_code=401, detail='bad gateway key')
 
 
@@ -29,19 +35,46 @@ def _odoo(channel_code):
         timeout=float(os.environ.get('ODOO_TIMEOUT', '20')))
 
 
-def _llm(body=None):
+def _llm(body=None, *, timeout=30.0, fake_script=()):
     if os.environ.get('GATEWAY_FAKE_LLM') == '1':
-        return FakeLLM([])
-    if isinstance(body, dict):
-        model = body.get('model')
-        if isinstance(model, str) and model.strip():
-            return LLMClient(model=model.strip())
-    return LLMClient()
+        return FakeLLM(fake_script)
+    model = body.get('model') if isinstance(body, dict) else None
+    return LLMClient(model=model.strip() if isinstance(model, str) else None, timeout=timeout)
 
 
 @app.get('/health')
 def health():
     return {'ok': True}
+
+
+async def _read_draft(request: Request, key: str | None = Depends(gateway_header)) -> DraftInput:
+    _check_key(key or '', required=True)
+    if request.headers.get('content-type', '').split(';')[0].strip().lower() != 'application/json':
+        raise HTTPException(status_code=415, detail='JSON required')
+    # Bound chunked requests too. Even 5,200 escaped surrogate pairs fit in 64 KiB.
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 65536:
+            raise HTTPException(status_code=413, detail='request too large')
+        body.extend(chunk)
+    try:
+        return DraftInput.model_validate_json(body)
+    except ValueError:
+        # FastAPI's default validation response would echo the customer's input.
+        raise HTTPException(status_code=422, detail='invalid draft request') from None
+
+
+@app.post('/requests/draft', openapi_extra={'requestBody': {
+    'required': True, 'content': {'application/json': {'schema': DraftInput.model_json_schema()}},
+}})
+def request_draft(body: DraftInput = Depends(_read_draft)) -> RequestDraft:
+    fake = {'topic': 'other', 'summary': 'Yêu cầu hỗ trợ JADT.',
+            'draft': 'Chào bạn, bạn có thể mô tả thêm vấn đề cần hỗ trợ không?'}
+    llm = _llm(timeout=20.0, fake_script=[{'final': json.dumps(fake)}])
+    try:
+        return make_draft(llm, body)
+    except (LLMError, ValueError, RecursionError):
+        raise HTTPException(status_code=502, detail='draft unavailable') from None
 
 
 @app.post('/suggest')

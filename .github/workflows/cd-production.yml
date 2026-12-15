@@ -29,18 +29,47 @@ jobs:
           host: ${{ secrets.PRODUCTION_HOST }}
           username: ${{ secrets.PRODUCTION_USER }}
           key: ${{ secrets.PRODUCTION_SSH_KEY }}
+          command_timeout: 20m
           script: |
             set -e
             cd /opt/odoo-prod
             GIT_SSH_COMMAND="ssh -i /root/.ssh/id_ed25519 -o IdentitiesOnly=yes" git fetch origin master --depth 5
+            test "$(git rev-parse origin/master)" = "${{ github.sha }}"
+            if ! git cat-file -e HEAD:custom_addons/jadt_request/__manifest__.py 2>/dev/null; then
+              (
+                umask 077
+                mkdir -p "$HOME/.local/state/odoo-prod"
+                snapshot="$HOME/.local/state/odoo-prod/pre-jadt-$(git rev-parse HEAD)-${{ github.run_id }}-${{ github.run_attempt }}.zip"
+                .venv-prod/bin/python odoo-bin db -c odoo-prod.conf dump odoo_prod "$snapshot"
+                .venv-prod/bin/python - "$snapshot" <<'PY'
+            import sys
+            import zipfile
+
+            with zipfile.ZipFile(sys.argv[1]) as backup:
+                for name in ('dump.sql', 'manifest.json'):
+                    if not backup.getinfo(name).file_size:
+                        sys.exit(f'Empty backup member: {name}')
+                if backup.testzip() is not None:
+                    sys.exit('Backup failed CRC verification')
+            PY
+                echo "PRE_JADT_BACKUP_OK $(git rev-parse --short HEAD)"
+              )
+            fi
             GIT_SSH_COMMAND="ssh -i /root/.ssh/id_ed25519 -o IdentitiesOnly=yes" git reset --hard origin/master
             .venv-prod/bin/pip install -q -r requirements.txt
             ai_gateway/.venv-prod/bin/pip install -q -r ai_gateway/requirements.txt
-            .venv-prod/bin/python odoo-bin -c odoo-prod.conf -d odoo_prod --stop-after-init -u multi_channel_base
+            ai_gateway/.venv-prod/bin/python -c 'from ai_gateway.app import app'
+            systemctl stop odoo-prod
+            trap 'systemctl start odoo-prod' EXIT
+            .venv-prod/bin/python odoo-bin -c odoo-prod.conf -d odoo_prod --no-http --max-cron-threads=0 --stop-after-init \
+              --without-demo -i jadt_request -u multi_channel_base,jadt_landing,jadt_request
             systemctl restart odoo-prod odoo-gateway
+            trap - EXIT
             sleep 15
             systemctl is-active --quiet odoo-prod
             systemctl is-active --quiet odoo-gateway
             curl -sf -m 20 http://127.0.0.1:8069/web/login -o /dev/null
             curl -sf -m 20 http://127.0.0.1:8090/health -o /dev/null
+            curl -fsSL -m 30 -H 'Host: odoo.jadt.io.vn' http://127.0.0.1:8069/ | grep -F 'jadt-landing' >/dev/null
+            curl -fsSL -m 30 -H 'Host: odoo.jadt.io.vn' http://127.0.0.1:8069/contactus | grep -F 'data-model_name="jadt.request"' >/dev/null
             echo "DEPLOY_OK $(git rev-parse --short HEAD)"

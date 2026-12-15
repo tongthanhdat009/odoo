@@ -6,6 +6,16 @@ from odoo import _, api, fields, models
 from odoo.exceptions import ValidationError
 
 
+OPS_METRICS = {
+    'order_error_count': ('channel.order.log', 'action_channel_order_log', [('state', '=', 'error')]),
+    'job_error_count': ('channel.sync.job', 'action_channel_sync_job', [('state', 'in', ('error', 'dead'))]),
+    'stock_mismatch_count': ('channel.sync.alert', 'action_channel_sync_alert',
+                             [('kind', '=', 'stock_mismatch'), ('state', '!=', 'resolved')]),
+    'reconcile_count': ('channel.payment.reconcile', 'action_channel_payment_reconcile',
+                        [('state', '!=', 'confirmed')]),
+}
+
+
 class SaleChannel(models.Model):
     _name = 'sale.channel'
     _description = 'External Sales Channel'
@@ -42,8 +52,34 @@ class SaleChannel(models.Model):
     auto_invoice = fields.Boolean(
         default=False,
         help='Paid pushes auto-run confirm, create invoice plus post, register payment.')
+    order_log_ids = fields.One2many('channel.order.log', 'channel_id')
+    sync_job_ids = fields.One2many('channel.sync.job', 'channel_id')
+    sync_alert_ids = fields.One2many('channel.sync.alert', 'channel_id')
+    reconcile_ids = fields.One2many('channel.payment.reconcile', 'channel_id')
+    order_error_count = fields.Integer(compute='_compute_ops_counts')
+    job_error_count = fields.Integer(compute='_compute_ops_counts')
+    stock_mismatch_count = fields.Integer(compute='_compute_ops_counts')
+    reconcile_count = fields.Integer(compute='_compute_ops_counts')
 
     _code_uniq = models.Constraint('unique(code)', 'Channel code must be unique.')
+
+    @api.depends('order_log_ids.state', 'sync_job_ids.state', 'sync_alert_ids.kind',
+                 'sync_alert_ids.state', 'reconcile_ids.state')
+    def _compute_ops_counts(self):
+        for field, (model, _action, domain) in OPS_METRICS.items():
+            counts = dict(self.env[model]._read_group(
+                [('channel_id', 'in', self.ids)] + domain, ['channel_id'], ['__count']))
+            for channel in self:
+                channel[field] = counts.get(channel, 0)
+
+    def action_open_issues(self):
+        self.ensure_one()
+        self.check_access('read')
+        _model, action_id, domain = OPS_METRICS[self.env.context['metric']]
+        action = self.env['ir.actions.actions']._for_xml_id('multi_channel_base.' + action_id)
+        action['domain'] = [('channel_id', '=', self.id)] + domain
+        action['context'] = {'default_channel_id': self.id}
+        return action
 
     @api.constrains('rate_limit', 'rate_window')
     def _check_rate(self):
@@ -92,6 +128,12 @@ class ChannelProductMap(models.Model):
         'unique(channel_id, external_sku)', 'External SKU must be unique per channel.')
     _channel_product_uniq = models.Constraint(
         'unique(channel_id, product_id)', 'Product already mapped for this channel.')
+
+    @api.constrains('product_id', 'channel_id')
+    def _check_product_company(self):
+        for rec in self:
+            if rec.product_id.company_id and rec.product_id.company_id != rec.channel_id.company_id:
+                raise ValidationError(_('The product must be shared or belong to the channel company.'))
 
 
 class ChannelOrderLog(models.Model):

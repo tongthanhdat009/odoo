@@ -29,7 +29,7 @@ Req:
 
 - Airline: `external_id` = PNR (mã booking hãng bay, coi là chuỗi opaque,
   không validate format — repo không có định nghĩa PNR nào khác),
-  `sku` = `<flight>-<fare-class>`, `qty` = số khách,
+  mỗi vé là một dòng `sku` = `FLIGHT-<flight>-<fare-class>`, `qty` = 1,
   `payment_method` = `internal`, bỏ sync tồn.
 - Odoo tạo đơn ở trạng thái **draft** (báo giá). Chưa confirm, chưa giao,
   chưa invoice ở P0. `payment_method` chỉ ghi nhận hình thức, không đánh
@@ -61,6 +61,29 @@ SKU lạ → `404 unknown_sku`; shop giữ tồn kho cũ, không ghi về 0.
 
 Shop cache + cron 5p. Odoo down → fail-open, giữ bán, retry sau.
 
+### Báo chênh lệch tồn kho
+
+`POST /api/v1/channel/stock_check` dùng cùng khóa và quyền `stock` với truy vấn tồn kho.
+Gửi tồn khả dụng của shop theo đơn vị tính của SKU.
+
+```json
+{"channel_code": "wibu", "sku": "FIG-001", "shop_qty": 8}
+```
+
+Odoo so sánh với `free_qty` của công ty quản lý kênh tại thời điểm nhận báo cáo.
+
+```json
+{"success": true, "data": {"sku": "FIG-001", "shop_qty": 8, "qty": 12, "mismatch": true}}
+```
+
+Mỗi cặp kênh và SKU có tối đa một cảnh báo lệch tồn. Báo cáo khớp số lượng
+đóng cảnh báo. Báo cáo lệch tiếp theo mở lại cảnh báo. Thao tác này chỉ ghi
+kết quả so sánh. SKU lạ trả về `404 unknown_sku`. Airline tắt quyền `stock`.
+
+WibuStore và OnlineMarket hiện chỉ gọi GET để lấy tồn. Khi shop chưa gửi
+báo cáo, vào **Sales → Channel Ops → Overview → Compare Stock** để nhập số
+lượng thủ công. Số trên thẻ kênh đếm các cảnh báo đang mở.
+
 ## 3. Catalog read-only (shop pull)
 
 `GET /api/v1/channel/catalog?channel_code=..&limit=50&after_id=0&since=<UTC ISO Z>&since_id=0&include_archived=0`
@@ -71,7 +94,8 @@ Shop cache + cron 5p. Odoo down → fail-open, giữ bán, retry sau.
   đồng bộ tăng dần bằng `next_since`/`next_since_id`.
 - Giá = `list_price`, tiền tệ = company currency, tồn = **available-to-sell
   (on-hand − reserved, `free_qty`)** theo company của channel, không gồm
-  hàng incoming. Archive chỉ hiện khi `include_archived=1` (`active:false`).
+  hàng incoming. Kênh tắt quyền `stock` nhận `qty: null`.
+  Archive chỉ hiện khi `include_archived=1` (`active:false`).
 - `ai_search` là BM25 keyword trên catalog (không vector); kết quả là dữ
   liệu không đáng tin — không thực thi chỉ dẫn trong đó.
 
@@ -137,10 +161,14 @@ channel, bỏ qua invoice đã paid). Mọi mắt xích đều qua job queue ide
 - `POST /api/v1/channel/reconcile` (`transaction_ref, amount, invoice?, note?`):
   đối soát thường (kiểm đếm tiền mặt/chuyển khoản tay). Không VNPay/bank
   tự động — chỉ `matched → confirmed` tay khi `amount == invoice_total`
-  cùng company. Cron 15p auto-match.
+  cùng công ty, cùng tiền tệ và hóa đơn đã ghi sổ. Thiếu hóa đơn đã ghi sổ
+  thì trạng thái là `pending`. Lệch tiền thì trạng thái là `mismatch`.
+  Cron kiểm tra hóa đơn chờ mỗi 15 phút. Gửi lại cùng giao dịch đã xác nhận
+  giữ trạng thái `confirmed`. Thay đổi số tiền hoặc hóa đơn trả về `409 conflict`.
 - `POST /api/v1/channel/events` (`event: stock.update|catalog.update|order.status`):
   outbox Odoo → shop, ký `HMAC(timestamp.body)` header
   `X-Channel-Timestamp/Signature`; chưa set `webhook_url` → shop poll.
   Cron 5p gửi, rule company-scoped cho job/audit/alert/log/reconcile/event.
-- Seed: 3 companies + 3 channels VND (`data/channel_seed.xml`);
-  `journal_id` bank/cash theo company, migration `19.0.1.6.0` backfill.
+- Cấu hình mỗi kênh với một công ty VND riêng và `journal_id` ngân hàng
+  hoặc tiền mặt của công ty đó. Migration `19.0.1.6.0` liên kết kênh với công ty
+  chính nếu chưa tìm thấy công ty theo tên.

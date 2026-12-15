@@ -1,0 +1,85 @@
+<templates xml:space="preserve">
+    <t t-name="jadt_request.Dashboard">
+        <div class="o_jadt_dashboard h-100 overflow-auto">
+            <t t-set="data" t-value="state.data"/>
+            <div class="container-xl py-4">
+                <div class="d-flex gap-2 flex-wrap align-items-center mb-4">
+                    <h1 class="me-auto mb-0">Tổng quan tiếp nhận</h1>
+                    <select class="form-select w-auto" aria-label="Thời gian" name="days" t-on-change="change">
+                        <option t-foreach="[7, 30, 90, 365]" t-as="n" t-key="n" t-att-value="n" t-att-selected="n == state.days"><t t-esc="n"/> ngày qua</option>
+                    </select>
+                    <select class="form-select w-auto" aria-label="Nhóm theo" name="grain" t-on-change="change">
+                        <option value="day">Theo ngày</option>
+                        <option value="week" selected="selected">Theo tuần</option>
+                        <option value="month">Theo tháng</option>
+                    </select>
+                    <button class="btn btn-secondary" t-on-click="load">Làm mới</button>
+                </div>
+                <div class="row g-3">
+                    <div class="col-6 col-lg-3">
+                        <button class="jr-tile jr-primary text-start" t-on-click="openRequests">Tất cả yêu cầu
+                            <strong t-esc="data.total"/> Xem danh sách <i class="fa fa-arrow-right"/>
+                        </button>
+                    </div>
+                    <div class="col-6 col-lg-3">
+                        <section class="jr-tile">Đang quá hạn<strong t-esc="data.overdue"/>Mới và đang xử lý</section>
+                    </div>
+                    <div class="col-6 col-lg-3">
+                        <section class="jr-tile">Phản hồi đầu tiên
+                            <strong t-esc="data.hours == null ? '—' : data.hours + ' h'"/>Trung bình trên phiếu đã trả lời
+                        </section>
+                    </div>
+                    <div class="col-6 col-lg-3">
+                        <section class="jr-tile">Tỷ lệ chốt thành công
+                            <strong t-esc="data.prospects ? (100 * data.won / data.prospects).toFixed(1) + '%' : '—'"/>
+                            <t t-esc="data.won"/> cơ hội thắng / <t t-esc="data.prospects"/> tư vấn và demo
+                        </section>
+                    </div>
+                    <div class="col-lg-8">
+                        <section class="jr-tile">
+                            <h3>Yêu cầu theo thời gian</h3>
+                            <p t-if="!data.total">Kỳ này chưa có yêu cầu.</p>
+                            <div class="jr-trend" t-else="">
+                                <div t-foreach="data.timeline" t-as="item" t-key="item.date">
+                                    <b t-esc="item.count"/>
+                                    <span t-att-style="'height:' + (120 * item.count / this.peak) + 'px'"/>
+                                    <small t-esc="item.date"/>
+                                </div>
+                            </div>
+                        </section>
+                    </div>
+                    <div class="col-lg-4">
+                        <section class="jr-tile">
+                            <h3>Nhu cầu của khách</h3>
+                            <p t-if="!data.topics.length">Chưa có dữ liệu.</p>
+                            <div class="d-flex justify-content-between py-1" t-foreach="data.topics" t-as="row" t-key="row_index">
+                                <span t-esc="row.name"/><b t-esc="row.count"/>
+                            </div>
+                        </section>
+                    </div>
+                    <div class="col-lg-8">
+                        <section class="jr-tile table-responsive">
+                            <h3>Phân công và xử lý</h3>
+                            <table class="table">
+                                <thead><tr><th>Phụ trách</th><th>Đã nhận</th><th>Hoàn tất</th><th>Giờ phản hồi TB</th></tr></thead>
+                                <tbody><tr t-foreach="data.staff" t-as="row" t-key="row_index">
+                                    <td t-esc="row.name"/><td t-esc="row.total"/><td t-esc="row.done"/>
+                                    <td t-esc="row.hours == null ? '—' : row.hours"/>
+                                </tr></tbody>
+                            </table>
+                        </section>
+                    </div>
+                    <div class="col-lg-4">
+                        <section class="jr-tile">
+                            <h3>Lý do mất cơ hội</h3>
+                            <p t-if="!data.losses.length">Chưa ghi nhận cơ hội bị mất.</p>
+                            <div class="d-flex justify-content-between py-1" t-foreach="data.losses" t-as="row" t-key="row_index">
+                                <span t-esc="row.name"/><b t-esc="row.count"/>
+                            </div>
+                        </section>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </t>
+</templates>

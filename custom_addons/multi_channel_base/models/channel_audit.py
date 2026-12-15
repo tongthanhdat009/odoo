@@ -22,6 +22,7 @@ class ChannelApiAudit(models.Model):
     channel_code = fields.Char(index=True)
     operation = fields.Selection(
         [('order_push', 'Order Push'), ('stock', 'Stock'),
+         ('stock_check', 'Stock Check'),
          ('catalog', 'Catalog'), ('order_read', 'Order Read'),
          ('order_cancel', 'Order Cancel'), ('confirm', 'Confirm'),
          ('invoice', 'Invoice'), ('payment', 'Payment'),

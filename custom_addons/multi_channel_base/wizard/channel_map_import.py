@@ -36,6 +36,12 @@ class ChannelMapImport(models.TransientModel):
     line_ids = fields.One2many(
         comodel_name='channel.map.import.line', inverse_name='wizard_id')
 
+    def _find_products(self, code):
+        return self.env['product.product'].sudo().search([
+            ('default_code', '=', code),
+            ('company_id', 'in', [False, self.channel_id.company_id.id]),
+        ], limit=2)
+
     def action_preview(self):
         self.ensure_one()
         if not self.csv_file:
@@ -51,8 +57,7 @@ class ChannelMapImport(models.TransientModel):
         self.line_ids.unlink()
         seen = set()
         lines = []
-        Product = self.env['product.product'].sudo()
-        Map = self.env['channel.product.map'].sudo()
+        Map = self.env['channel.product.map']
         for i, row in enumerate(reader, start=2):
             sku = (row.get('external_sku') or '').strip()
             code = (row.get('default_code') or '').strip()
@@ -63,7 +68,7 @@ class ChannelMapImport(models.TransientModel):
                 status, message = 'error', _('Row %d: duplicate SKU in file.') % i
             else:
                 seen.add(sku)
-                products = Product.search([('default_code', '=', code)])
+                products = self._find_products(code)
                 if not products:
                     status, message = 'error', _('Unknown product default_code: %s') % code
                 elif len(products) > 1:
@@ -89,11 +94,10 @@ class ChannelMapImport(models.TransientModel):
         self.ensure_one()
         if not self.line_ids:
             raise UserError(_('Preview the file first.'))
-        Product = self.env['product.product'].sudo()
-        Map = self.env['channel.product.map'].sudo()
+        Map = self.env['channel.product.map']
         created = skipped = 0
         for line in self.line_ids.filtered(lambda ln: ln.status == 'ok'):
-            products = Product.search([('default_code', '=', line.default_code)], limit=2)
+            products = self._find_products(line.default_code)
             if len(products) != 1:
                 line.write({'status': 'error',
                             'message': _('Changed since preview; skipped.')})
