@@ -21,6 +21,10 @@
                 <field name="invoiced" sum="Hóa đơn" optional="show"/>
                 <field name="match_state" widget="badge" decoration-success="match_state == 'matched'"
                        decoration-danger="match_state == 'mismatch'" decoration-warning="match_state == 'missing'"/>
+                <field name="transaction_state" widget="badge"
+                       decoration-success="transaction_state in ('matched', 'confirmed')"
+                       decoration-danger="transaction_state in ('mismatch', 'duplicate')"
+                       decoration-warning="transaction_state in ('no_ref', 'missing', 'pending', 'unchecked')"/>
                 <field name="sale_order_id" optional="show"/>
             </list>
         </field>
@@ -39,6 +43,9 @@
                             <field name="status"/>
                             <field name="payment_method"/>
                             <field name="transaction_id"/>
+                            <field name="transaction_state"/>
+                            <button name="action_open_reconciliation" type="object" class="btn-link"
+                                    invisible="not transaction_id" string="Tra cứu mã giao dịch"/>
                         </group>
                         <group string="Đối soát">
                             <field name="company_id"/>
@@ -62,6 +69,50 @@
             </form>
         </field>
     </record>
+    <record id="view_shop_revenue_search" model="ir.ui.view">
+        <field name="name">channel.shop.order.search</field>
+        <field name="model">channel.shop.order</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="external_id"/>
+                <field name="transaction_id"/>
+                <field name="payment_method"/>
+                <field name="channel_id"/>
+                <field name="transaction_state"/>
+                <field name="match_state"/>
+                <filter name="group_channel" string="Kênh" context="{'group_by': 'channel_id'}"/>
+                <filter name="group_method" string="Thanh toán" context="{'group_by': 'payment_method'}"/>
+                <filter name="group_transaction" string="Giao dịch" context="{'group_by': 'transaction_state'}"/>
+            </search>
+        </field>
+    </record>
+    <record id="action_shop_revenue_pdf" model="ir.actions.report">
+        <field name="name">Doanh thu đa kênh</field>
+        <field name="model">channel.shop.order</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">multi_channel_base.shop_revenue_pdf</field>
+        <field name="group_ids" eval="[Command.link(ref('sales_team.group_sale_manager'))]"/>
+    </record>
+    <template id="shop_revenue_pdf">
+        <t t-call="web.basic_layout">
+            <div class="page" style="font-size: 12px">
+                <h3 t-out="title"/>
+                <t t-foreach="sections" t-as="section">
+                    <h5 t-out="section[0]" class="mt-3"/>
+                    <table class="table table-sm">
+                        <thead>
+                            <tr><th t-foreach="section[1]" t-as="column" t-out="column"/></tr>
+                        </thead>
+                        <tbody>
+                            <tr t-foreach="section[2]" t-as="row">
+                                <td t-foreach="row" t-as="value" t-out="format_cell(value)"/>
+                            </tr>
+                        </tbody>
+                    </table>
+                </t>
+            </div>
+        </t>
+    </template>
     <record id="action_shop_revenue" model="ir.actions.client">
         <field name="name">Doanh thu đa kênh</field>
         <field name="path">shop-revenue</field>

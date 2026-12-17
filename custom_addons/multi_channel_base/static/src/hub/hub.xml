@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+    <t t-name="multi_channel_base.IntegrationCenter">
+        <div class="o_action mc-hub" t-if="state.data">
+            <div class="mc-hub-wrap">
+                <header>
+                    <div>
+                        <h1>Trung tâm kết nối</h1>
+                        <span>Cập nhật lúc <t t-esc="time(state.data.now)"/> · Ngày bán theo giờ Việt Nam</span>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <select t-if="multiple" aria-label="Phạm vi công ty" class="form-select w-auto"
+                                t-att-disabled="state.busy" t-on-change="ev => this.load(ev.target.value === 'all')">
+                            <option value="all">Tất cả công ty được phép</option>
+                            <option value="active">Công ty đang chọn</option>
+                        </select>
+                        <button class="btn btn-secondary" t-att-disabled="state.busy" t-on-click="() => this.load()">
+                            <i class="fa fa-refresh me-2" t-att-class="{'fa-spin':state.busy}"/>Làm mới
+                        </button>
+                        <button class="btn btn-primary" t-on-click="() => this.action.doAction('multi_channel_base.action_shop_revenue')">
+                            Doanh thu <i class="fa fa-arrow-right ms-2"/>
+                        </button>
+                    </div>
+                </header>
+                <div class="mc-summary" t-if="state.data.channels.length">
+                    <div>Kênh ổn định<strong><t t-esc="totals.active"/> / <t t-esc="state.data.channels.length"/></strong></div>
+                    <div>Đơn đặt hôm nay<strong t-esc="totals.orders"/></div>
+                    <div>Lỗi đơn và tác vụ<strong t-esc="totals.errors"/></div>
+                    <div>Chờ đối soát<strong t-esc="totals.reconcile"/></div>
+                </div>
+                <p t-else="" class="alert alert-info">Chưa có kênh bán trong các công ty đang chọn.</p>
+                <p t-if="multiple and state.all" class="text-muted">Khi mở chi tiết một kênh, Odoo sẽ chọn thêm công ty tương ứng.</p>
+                <section>
+                    <article t-foreach="state.data.channels" t-as="shop" t-key="shop.id">
+                        <div class="mc-title">
+                            <h2 t-esc="shop.name"/>
+                            <span t-attf-class="mc-badge mc-{{shop.state}}" t-esc="labels[shop.state]"/>
+                        </div>
+                        <p t-esc="shop.message" role="status"/>
+                        <dl>
+                            <div><dt>Báo cáo hoàn tất</dt><dd t-esc="time(shop.last)"/></div>
+                            <div><dt>API gần nhất</dt><dd t-esc="time(shop.api_at)"/></div>
+                            <div t-if="shop.probe_at"><dt>Kiểm tra kết nối</dt><dd t-esc="time(shop.probe_at)"/></div>
+                            <div><dt>Đơn đặt hôm nay</dt><dd t-esc="shop.orders"/></div>
+                            <div><dt>Nhận đơn hôm nay</dt><dd><t t-esc="shop.pushed"/> thành công · <t t-esc="shop.failed"/> lỗi</dd></div>
+                        </dl>
+                        <div class="mc-links">
+                            <button t-if="shop.stock" t-on-click="() => this.open(shop, 'skus')">
+                                SKU đã kiểm tra trong 20 phút
+                                <b><t t-esc="shop.fresh_skus"/> / <t t-esc="shop.skus"/></b>
+                            </button>
+                            <t t-foreach="['errors','jobs','pending','reconcile','mismatches']" t-as="key" t-key="key">
+                                <button t-if="shop.stock || key !== 'mismatches'" t-on-click="() => this.open(shop, key)">
+                                    <t t-esc="lists[key][0]"/>
+                                    <b t-att-class="{'mc-issue-count':shop[key] > 0}" t-esc="shop[key]"/>
+                                </button>
+                            </t>
+                        </div>
+                        <footer>
+                            <div t-if="shop.scan" class="mc-scan">
+                                <b t-esc="scans[shop.scan]"/> · <t t-esc="shop.scanned"/> đơn
+                                <div><t t-esc="shop.from"/> đến <t t-esc="shop.to"/></div>
+                                <button t-if="shop.scan === 'error'" class="btn btn-link px-0" t-att-disabled="state.busy"
+                                        t-on-click="() => this.run(shop, 'action_resume_hub_backfill')">Tiếp tục từ trang lỗi</button>
+                            </div>
+                            <div class="d-flex gap-2 flex-wrap">
+                                <button class="btn btn-secondary mc-audit" t-on-click="() => this.open(shop, 'audit')">Lịch sử API</button>
+                                <button class="btn btn-secondary" t-if="shop.stock" t-on-click="() => this.open(shop, 'check')">So sánh tồn</button>
+                            </div>
+                            <div t-if="!['disabled','unconfigured'].includes(shop.state)" class="d-flex gap-2 flex-wrap mt-2">
+                                <button class="btn btn-primary" t-att-disabled="state.busy"
+                                        t-on-click="() => this.run(shop, 'action_hub_probe')">Kiểm tra kết nối</button>
+                                <button class="btn btn-secondary" t-att-disabled="state.busy || shop.scan === 'running'"
+                                        t-on-click="() => this.toggleDates(shop)">Đồng bộ bù</button>
+                            </div>
+                            <form t-if="state.range?.id === shop.id" t-on-submit.prevent="() => this.run(shop, 'action_hub_backfill', state.range.start, state.range.end)">
+                                <p>Đọc lại báo cáo theo ngày đặt, chỉ dùng để đối soát.</p>
+                                <label>Từ ngày<input class="form-control" type="date" required="required" t-att-max="state.data.today" t-model="state.range.start"/></label>
+                                <label>Đến ngày<input class="form-control" type="date" required="required" t-att-min="state.range.start" t-att-max="state.data.today" t-model="state.range.end"/></label>
+                                <button type="submit" class="btn btn-primary mt-2" t-att-disabled="state.busy">Lên lịch đồng bộ</button>
+                            </form>
+                        </footer>
+                    </article>
+                </section>
+            </div>
+        </div>
+    </t>
+</templates>

@@ -71,6 +71,18 @@ def test_odoo_client_non_json():
         c.stock_get('A')
 
 
+def test_draft_tool_uses_dedicated_channel_route():
+    def draft(request):
+        assert request.method == 'POST'
+        assert request.url.path == '/api/v1/channel/order_push_draft'
+        assert request.headers['X-Channel-Key'] == 'key'
+        assert json.loads(request.content)['channel_code'] == 'wibu'
+        return httpx.Response(201, json={'success': True, 'data': {'order': 'S1'}})
+
+    client = OdooChannelClient('http://odoo', 'key', 'wibu', transport=_transport(draft))
+    assert client.order_push_draft({'channel_code': 'airline', 'external_id': 'N1'}) == {'order': 'S1'}
+
+
 def test_fake_llm_script():
     fake = FakeLLM([{'tool': 'stock.get', 'args': {'sku': 'A'}},
                     {'final': 'done'}])

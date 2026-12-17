@@ -3,7 +3,7 @@
 import secrets
 
 from odoo import _, api, fields, models
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 
 
 OPS_METRICS = {
@@ -138,11 +138,20 @@ class ChannelProductMap(models.Model):
     external_sku = fields.Char(required=True, index=True)
     stock_verified = fields.Boolean(readonly=True, copy=False, groups='base.group_system')
     verified_qty = fields.Float(readonly=True, copy=False, groups='base.group_system')
+    last_shop_check = fields.Datetime(string='Shop kiểm tra lần cuối', readonly=True, copy=False, index=True)
+
+    def _prepare_create_values(self, vals_list):
+        prepared = super()._prepare_create_values(vals_list)
+        if not self.env.su and any(vals.get('last_shop_check') for vals in prepared):
+            raise AccessError(self.env._('Thời điểm kiểm tra do shop cung cấp.'))
+        return prepared
 
     def write(self, vals):
+        if not self.env.su and 'last_shop_check' in vals:
+            raise AccessError(self.env._('Thời điểm kiểm tra do shop cung cấp.'))
         if {'channel_id', 'product_id', 'external_sku'} & vals.keys():
             self.check_access('write')
-            self.sudo().write({'stock_verified': False, 'verified_qty': 0})
+            self.sudo().write({'stock_verified': False, 'verified_qty': 0, 'last_shop_check': False})
         return super().write(vals)
 
     _channel_sku_uniq = models.Constraint(

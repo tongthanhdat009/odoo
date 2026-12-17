@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="access_hub_customer_link_manager" model="ir.model.access">
+        <field name="name">Liên kết khách hàng đã xác minh</field>
+        <field name="model_id" ref="model_channel_hub_customer_link"/>
+        <field name="group_id" ref="sales_team.group_sale_manager"/>
+        <field name="perm_read" eval="True"/>
+        <field name="perm_write" eval="False"/>
+        <field name="perm_create" eval="True"/>
+        <field name="perm_unlink" eval="True"/>
+    </record>
+    <record id="rule_hub_customer_link_company" model="ir.rule">
+        <field name="name">Liên kết thuộc hai công ty đang chọn</field>
+        <field name="model_id" ref="model_channel_hub_customer_link"/>
+        <field name="domain_force">[
+            ('channel_id.company_id', 'in', company_ids),
+            ('peer_channel_id.company_id', 'in', company_ids),
+            ('partner_id.company_id', 'in', company_ids + [False]),
+            ('peer_partner_id.company_id', 'in', company_ids + [False])
+        ]</field>
+    </record>
+</odoo>

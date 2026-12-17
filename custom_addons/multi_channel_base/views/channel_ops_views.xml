@@ -29,7 +29,8 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="action_requeue" string="Requeue" type="object"
+                    <button name="action_requeue" string="Chạy lại" type="object" groups="sales_team.group_sale_manager"
+                        confirm="Đưa tác vụ này vào hàng đợi để chạy lại?"
                         invisible="state not in ('dead', 'error')"/>
                 </header>
                 <sheet>
@@ -93,6 +94,8 @@
                 <field name="state" widget="badge"/>
                 <field name="error_code"/>
                 <field name="latency_ms"/>
+                <field name="correlation_id" optional="show"/>
+                <field name="payload_hash" optional="hide"/>
             </list>
         </field>
     </record>

@@ -40,6 +40,8 @@ class ChannelSyncAlert(models.Model):
                 raise UserError(_('A concurrent stock report was recorded. Please retry.'))
         odoo_qty = product._channel_free_qty(channel, sku, product)
         mismatch = shop_qty != odoo_qty
+        if mapping:
+            mapping.last_shop_check = fields.Datetime.now()
         if mapping and not mismatch and (not mapping.stock_verified or mapping.verified_qty != shop_qty):
             mapping.write({'stock_verified': True, 'verified_qty': shop_qty})
         apply_allowed = bool(mapping and mapping.stock_verified and mapping.verified_qty == shop_qty)

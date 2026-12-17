@@ -12,7 +12,7 @@ from psycopg2 import IntegrityError
 import requests
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 
 _logger = logging.getLogger(__name__)
 
@@ -36,6 +36,66 @@ JOB_STATES = [
 ]
 
 STALE_RUNNING_MINUTES = 15
+
+
+def _return_quantities(payload):
+    """Only an omitted lines field requests a full return."""
+    if not isinstance(payload, dict):
+        raise UserError(_('Return payload must be an object.'))
+    if 'lines' not in payload:
+        if payload.keys() - {'channel_code', 'reason'}:
+            raise UserError(_('Use lines to specify products for return.'))
+        return None
+    lines = payload['lines']
+    if not isinstance(lines, list) or not lines:
+        raise UserError(_('Return lines must be a non-empty list.'))
+    quantities = {}
+    for line in lines:
+        if not isinstance(line, dict):
+            raise UserError(_('Invalid return line.'))
+        product_id = str(line.get('product_id'))
+        if not re.fullmatch(r'[1-9][0-9]{0,9}', product_id):
+            raise UserError(_('A positive product_id is required for every return line.'))
+        product_id = int(product_id)
+        if product_id in quantities:
+            raise UserError(_('Specify each product only once per return.'))
+        try:
+            qty = float(line.get('qty'))
+        except (ValueError, TypeError, OverflowError):
+            raise UserError(_('Invalid return quantity.'))
+        if isinstance(line['qty'], bool) or not math.isfinite(qty) or qty <= 0:
+            raise UserError(_('Return quantity must be positive and finite.'))
+        quantities[product_id] = qty
+    return quantities
+
+
+def _check_confirm_approval(env, channel, order, *, request=True):
+    threshold = channel.agent_approve_over
+    if channel.code != 'airline' and (not threshold or order.amount_total <= threshold):
+        return True, None
+    order.lock_for_update()
+    Suggestion = env['channel.ai.suggestion'].sudo()
+    domain = [
+        ('channel_id', '=', channel.id), ('kind', '=', 'approval'),
+        ('target_model', '=', 'sale.order'), ('target_res_id', '=', order.id),
+        ('source', '=', 'agent-guard'), ('approval_snapshot', '=', order._approval_snapshot()),
+    ]
+    approved = Suggestion.search(domain + [
+        ('state', '=', 'approved'), ('approved_by', '!=', False),
+    ], limit=1)
+    if approved:
+        return True, approved.id
+    if not request:
+        return False, None
+    draft = Suggestion.search(domain + [('state', '=', 'draft')], limit=1)
+    if not draft:
+        draft = Suggestion.create_suggestion(
+            channel, kind='approval', target_model='sale.order',
+            target_res_id=order.id, target_field='name',
+            content=env._('Duyệt đơn %s, tổng tiền %s %s.') % (
+                order.name, order.amount_total, order.currency_id.name),
+            source='agent-guard', model_name='policy', model_version='v1')
+    return False, draft.id
 
 
 class ChannelSyncJob(models.Model):
@@ -107,10 +167,8 @@ class ChannelSyncJob(models.Model):
     # --- processing ---
 
     def _find_order(self):
-        return self.env['sale.order'].sudo().search([
-            ('channel_id', '=', self.channel_id.id),
-            ('external_id', '=', self.external_id),
-        ], limit=1)
+        orders = self.env['sale.order'].sudo()
+        return orders._channel_orders_by_ref(self.channel_id, [self.external_id]).get(self.external_id, orders)
 
     def _process_one(self, commit=False):
         self.ensure_one()
@@ -210,10 +268,13 @@ class ChannelSyncJob(models.Model):
         else:
             if order.state not in ('draft', 'sent'):
                 raise UserError(_('Order %s is %s, cannot confirm.') % (order.name, order.state))
+            allowed, _suggestion_id = _check_confirm_approval(self.env, self.channel_id, order)
+            if not allowed:
+                raise UserError(_('Order %s needs approval before confirm.') % order.name)
             order.action_confirm()
             self.sale_order_id = order.id
             outcome = {'order': order.name, 'state': order.state}
-        if self.channel_id.auto_invoice:
+        if self.channel_id.auto_invoice and self.channel_id.code != 'airline':
             self._enqueue(self.env, self.channel_id, 'create_invoice',
                           self.external_id, {'post': True})
         return outcome
@@ -260,6 +321,8 @@ class ChannelSyncJob(models.Model):
     def _enqueue_auto_payments(self, invoices):
         """Chain helper for auto_invoice: one register_payment job per posted,
         unpaid invoice. Idempotent via the job unique key; paid ones skipped."""
+        if self.channel_id.code == 'airline':
+            return
         for invoice in invoices.filtered(lambda m: m.state == 'posted'):
             if invoice.payment_state == 'paid':
                 continue
@@ -368,38 +431,68 @@ class ChannelSyncJob(models.Model):
         return {'invoice': invoice.name, 'refund': refund.name,
                 'state': refund.state}
 
-    def _run_process_return(self):
-        """Delivery return via stock.return.picking wizard. Only done pickings;
-        qty comes from payload lines [{product_id/qty}] or full qty fallback."""
+    def _return_plan(self, remaining):
         order = self._find_order().with_company(self.channel_id.company_id)
         if not order:
             raise UserError(_('Order not found: %s') % self.external_id)
-        done_pickings = order.picking_ids.filtered(lambda p: p.state == 'done')
+        done_pickings = order.picking_ids.filtered(
+            lambda p: p.state == 'done' and p.picking_type_code == 'outgoing'
+            and not p.return_id and p.company_id == self.channel_id.company_id).sorted('id')
         if not done_pickings:
             raise UserError(
                 _('Order %s has no done delivery to return.') % order.name)
-        picking = done_pickings[0]
-        if picking.return_ids.filtered(lambda r: r.state != 'cancel'):
-            returned = picking.return_ids.filtered(lambda r: r.state != 'cancel')[0]
-            return {'order': order.name, 'duplicate': True,
-                    'return': returned.name}
-        wizard = self.env['stock.return.picking'].sudo().with_context(
-            active_id=picking.id, active_model='stock.picking',
-            active_ids=picking.ids).create({'picking_id': picking.id})
-        # Default wizard lines have qty 0: fill from payload or full qty.
-        wanted = {str(ln.get('product_id')): float(ln.get('qty', 0) or 0)
-                  for ln in (self._payload_dict().get('lines') or [])
-                  if isinstance(ln, dict)}
-        for wline in wizard.product_return_moves:
-            key = str(wline.product_id.id)
-            full = wline.move_id.quantity or wline.move_quantity or 1.0
-            wline.quantity = wanted.get(key, full) if wanted else full
-            if wline.quantity <= 0:
-                raise UserError(
-                    _('Return qty must be > 0 for %s.') % wline.product_id.name)
-        new_picking = wizard._create_return()
-        return {'order': order.name, 'return': new_picking.name,
-                'origin': picking.name}
+        returned = done_pickings.return_ids.filtered(lambda r: r.state != 'cancel')
+        if returned:
+            if remaining is not None:
+                previous = {}
+                for move in returned.move_ids.filtered(lambda m: m.state != 'cancel'):
+                    product_id = move.product_id.id
+                    previous[product_id] = previous.get(product_id, 0) + move.product_uom_qty
+                if remaining != previous:
+                    raise UserError(_('A different return already exists for this order.'))
+            return order, done_pickings, {}
+        amounts = {}
+        for picking in done_pickings:
+            for move in picking.move_ids:
+                if move.state != 'done' or move.location_dest_usage == 'inventory':
+                    continue
+                quantity = max(move.quantity, 0)
+                if remaining is not None:
+                    product_id = move.product_id.id
+                    requested = remaining.get(product_id, 0)
+                    if not math.isclose(move.product_uom.round(requested), requested, rel_tol=1e-12):
+                        raise UserError(_('Return quantity does not match the product unit precision.'))
+                    quantity = min(quantity, requested)
+                    remaining[product_id] = move.product_uom.round(requested - quantity)
+                if quantity:
+                    amounts[move.id] = quantity
+        if remaining and any(qty > 0 for qty in remaining.values()):
+            raise UserError(_('Requested products or quantities exceed the completed deliveries.'))
+        if not amounts:
+            raise UserError(_('No quantities to return.'))
+        return order, done_pickings, amounts
+
+    def _run_process_return(self):
+        order, done_pickings, amounts = self._return_plan(_return_quantities(self._payload_dict()))
+        if not amounts:
+            returned = done_pickings.return_ids.filtered(lambda r: r.state != 'cancel')
+            return {'order': order.name, 'duplicate': True, 'return': returned[0].name}
+        wizards = []
+        for picking in done_pickings:
+            wizard = self.env['stock.return.picking'].sudo().with_company(order.company_id).with_context(
+                active_id=picking.id, active_model='stock.picking',
+                active_ids=picking.ids).create({'picking_id': picking.id})
+            for line in wizard.product_return_moves:
+                line.quantity = amounts.get(line.move_id.id, 0)
+            if any(line.quantity > 0 for line in wizard.product_return_moves):
+                wizards.append(wizard)
+        if not wizards:
+            raise UserError(_('No quantities to return.'))
+        returns = [wizard._create_return().name for wizard in wizards]
+        result = {'order': order.name, 'return': returns[0], 'origin': wizards[0].picking_id.name}
+        if len(returns) > 1:
+            result['returns'] = returns
+        return result
 
     def _payment_report(self, ref, invoice, amount):
         Recon = self.env['channel.payment.reconcile'].sudo()
@@ -426,7 +519,9 @@ class ChannelSyncJob(models.Model):
         try:
             data = json.loads(self.payload or '{}')
         except ValueError:
-            return {}
+            data = None
+        if self.operation == 'process_return' and not isinstance(data, dict):
+            raise UserError(_('Invalid return payload.'))
         return data if isinstance(data, dict) else {}
 
     def _payload_flag(self, key):
@@ -434,11 +529,15 @@ class ChannelSyncJob(models.Model):
 
     def action_requeue(self):
         """Human requeue of dead/error jobs. Keeps the idempotency row."""
+        if not self.env.su and not self.env.user.has_group('sales_team.group_sale_manager'):
+            raise AccessError(self.env._('Chỉ quản lý được chạy lại tác vụ.'))
+        self.check_access('read')
+        self.lock_for_update()
         for rec in self:
             if rec.state not in ('dead', 'error'):
                 raise UserError(_('Only dead or failed jobs can be requeued.'))
-            rec.write({'state': 'pending', 'attempts': 0,
-                       'next_run': False, 'error': False, 'started_at': False})
+            rec.sudo().write({'state': 'pending', 'attempts': 0,
+                              'next_run': False, 'error': False, 'started_at': False})
         return True
 
     @classmethod
@@ -446,7 +545,9 @@ class ChannelSyncJob(models.Model):
         """Idempotent enqueue. Returns (job, created). Replay-safe."""
         if operation not in JOB_OP_CODES:
             raise UserError(_('Unknown job operation: %s') % operation)
-        payload = json.dumps(payload_dict or {}, ensure_ascii=False, default=str)[:4000]
+        payload = json.dumps(payload_dict or {}, ensure_ascii=False, default=str)
+        if operation != 'process_return':
+            payload = payload[:4000]
         Job = env['channel.sync.job'].sudo()
         existing = Job.search([
             ('channel_id', '=', channel.id),
@@ -455,6 +556,9 @@ class ChannelSyncJob(models.Model):
         ], limit=1)
         if existing:
             return existing, False
+        if operation == 'process_return' and payload_dict and 'lines' in payload_dict:
+            proposed = Job.new({'channel_id': channel.id, 'external_id': ref})
+            proposed._return_plan(_return_quantities(payload_dict))
         try:
             with env.cr.savepoint():
                 job = Job.create({

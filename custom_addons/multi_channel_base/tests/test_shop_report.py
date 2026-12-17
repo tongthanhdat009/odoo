@@ -1,9 +1,13 @@
+from base64 import b64decode
+from datetime import timedelta, timezone
+from io import BytesIO
 from unittest.mock import patch
+from zipfile import ZipFile
 
 import requests
 
-from odoo import Command
-from odoo.exceptions import AccessError
+from odoo import Command, fields
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests.common import HttpCase, TransactionCase, new_test_user, tagged
 
 
@@ -29,7 +33,7 @@ class TestShopReport(TransactionCase):
         cls.env['ir.config_parameter'].set_param('channel.report_url.shop_qa', cls.url)
 
     def sync(self, *items, more=False):
-        with patch('odoo.addons.multi_channel_base.models.shop_report.requests.get') as get:
+        with patch('odoo.addons.multi_channel_base.models.channel_hub.requests.get') as get:
             get.return_value.status_code = 200
             get.return_value.json.return_value = {'items': list(items), 'has_more': more}
             self.channel._sync_report_page()
@@ -70,7 +74,7 @@ class TestShopReport(TransactionCase):
             self.assertTrue(self.channel.report_error)
             self.assertEqual(self.channel.report_cursor, 0)
             self.assertFalse(self.orders.search([('channel_id', '=', self.channel.id)]))
-        with patch('odoo.addons.multi_channel_base.models.shop_report.requests.get', side_effect=requests.Timeout):
+        with patch('odoo.addons.multi_channel_base.models.channel_hub.requests.get', side_effect=requests.Timeout):
             self.channel._sync_report_page()
         self.assertTrue(self.channel.report_error)
         self.sync(snapshot())
@@ -94,6 +98,81 @@ class TestShopReport(TransactionCase):
         shop = orders.dashboard()['shops'][0]
         self.assertEqual((shop['count'], shop['deposit'], shop['net']), (1, 0, 1100000))
 
+    def test_duplicate_reference_across_pages_and_correction(self):
+        self.sync(snapshot(), more=True)
+        self.sync(snapshot(id=2, external_id='B'))
+        rows = self.orders.search([('channel_id', '=', self.channel.id)], order='source_id')
+        self.assertEqual(rows.mapped('transaction_state'), ['duplicate', 'duplicate'])
+        self.sync(snapshot(id=2, external_id='B', transaction_id=''))
+        self.assertEqual(rows.mapped('transaction_state'), ['missing', 'no_ref'])
+        self.sync(snapshot(id=2, external_id='B', transaction_id='', status='cancelled', paid=0))
+        self.assertEqual(rows[1].transaction_state, 'na')
+
+    def test_original_receipt_reference_is_channel_scoped_and_independent_of_credits(self):
+        other = self.env['sale.channel'].create({
+            'name': 'Other shop', 'code': 'other_shop_qa', 'company_id': self.company.id,
+        })
+        reports = self.env['channel.payment.reconcile']
+        values = {'transaction_ref': 'TX-1', 'amount': 1100000, 'currency_id': self.company.currency_id.id}
+        reports.create(dict(values, channel_id=other.id))
+        item = snapshot(status='partial_refund', refunded=250000)
+        self.sync(item)
+        row = self.orders.search([('channel_id', '=', self.channel.id)])
+        self.assertEqual(row.transaction_state, 'missing')
+        report = reports.create(dict(values, channel_id=self.channel.id))
+        self.sync(item)
+        self.assertEqual((row.transaction_state, row.match_state, row.net), ('pending', 'missing', 850000))
+        self.assertEqual(reports.search(row.action_open_reconciliation()['domain']), report)
+        report.amount = 850000
+        self.sync(item)
+        self.assertEqual(row.transaction_state, 'mismatch')
+        self.assertEqual((report.amount, report.state), (850000, 'pending'))
+
+    def test_comparison_trend_methods_and_product_counts(self):
+        product = self.env['product.product'].create({
+            'name': 'QA service', 'default_code': 'QA-REPORT', 'type': 'service', 'company_id': False,
+        })
+        line = {'sku': product.default_code, 'price_vnd': 550000}
+        self.env['sale.order']._channel_create_order(
+            self.channel, 'PNR-1', [line, line], {'name': 'QA customer'}, 'internal',
+        )
+        now = fields.Datetime.now().replace(tzinfo=timezone.utc)
+        recent = (now - timedelta(days=1)).isoformat()
+        previous = (now - timedelta(days=8)).isoformat()
+        self.sync(
+            snapshot(ordered_at=recent, status='partial_refund', refunded=250000),
+            snapshot(id=2, external_id='B', ordered_at=recent, payment_method='cod',
+                     status='cancelled', paid=0, transaction_id=''),
+            snapshot(id=3, external_id='C', ordered_at=previous, transaction_id='TX-3'),
+        )
+        data = self.orders.with_context(allowed_company_ids=[self.company.id]).dashboard(7)
+        shop = data['shops'][0]
+        self.assertEqual((shop['count'], shop['cancelled'], shop['refund_count'], shop['partial_refund']), (2, 1, 1, 1))
+        self.assertEqual((shop['net'], shop['previous_net']), (850000, 1100000))
+        self.assertEqual(shop['transactions']['missing'], 1)
+        self.assertEqual({r['method']: r['net'] for r in shop['methods']}, {'internal': 850000, 'cod': 0})
+        self.assertEqual(shop['products'], [{'name': product.display_name, 'count': 1}])
+        self.assertEqual([(point['count'], point['net']) for point in data['trend']], [(2, 850000)])
+        self.assertEqual(self.orders.search_count(data['domain']), 2)
+
+    def test_revenue_exports_follow_scope_and_escape_sheet_formulas(self):
+        self.sync(snapshot(payment_method='=1+1'))
+        orders = self.orders.with_context(allowed_company_ids=[self.company.id])
+        with ZipFile(BytesIO(b64decode(orders.export_xlsx()))) as workbook:
+            self.assertIn(b'Shop QA', workbook.read('xl/sharedStrings.xml'))
+            self.assertIn(b'1100000', workbook.read('xl/worksheets/sheet1.xml'))
+            self.assertIn(b'=1+1', workbook.read('xl/sharedStrings.xml'))
+            for name in workbook.namelist():
+                if name.startswith('xl/worksheets/'):
+                    self.assertNotIn(b'<f>', workbook.read(name))
+        html, _ = orders.env['ir.actions.report']._render_qweb_html(
+            'multi_channel_base.shop_revenue_pdf', [], data={'days': 0},
+        )
+        self.assertIn(b'Shop QA', html)
+        self.assertIn(b'1.100.000', html)
+        with self.assertRaises(ValidationError):
+            orders.export_xlsx(-1)
+
     def test_channel_manager_can_save_without_access_to_keys(self):
         manager = new_test_user(self.env, login='channel_manager', groups='sales_team.group_sale_manager')
         channel = self.env['sale.channel'].with_user(manager).create({'code': 'extra_shop', 'name': 'Extra shop'})
@@ -114,6 +193,12 @@ class TestShopReport(TransactionCase):
         self.assertEqual(data['shops'][0]['missing'], 1)
         with self.assertRaises(AccessError):
             self.orders.with_user(self.env.ref('base.public_user')).dashboard(0)
+        with self.assertRaises(AccessError):
+            self.orders.with_user(self.env.ref('base.public_user')).export_xlsx()
+        with self.assertRaises(AccessError):
+            self.env['report.multi_channel_base.shop_revenue_pdf'].with_user(
+                self.env.ref('base.public_user'),
+            )._get_report_values([])
 
 
 @tagged('post_install', '-at_install')

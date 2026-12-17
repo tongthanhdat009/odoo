@@ -1,9 +1,10 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
+import hashlib
 import math
 import re
 
-from odoo import _, fields, models
+from odoo import _, api, fields, models
 from odoo.exceptions import UserError
 from odoo.fields import Command
 
@@ -33,15 +34,81 @@ CHANNEL_STATUS_TRANSITIONS = {
 class SaleOrderChannel(models.Model):
     _inherit = 'sale.order'
 
-    channel_id = fields.Many2one(comodel_name='sale.channel', index=True, ondelete='set null')
-    external_id = fields.Char(index=True)
+    channel_id = fields.Many2one(comodel_name='sale.channel', index=True, ondelete='set null', copy=False)
+    external_id = fields.Char(index=True, copy=False)
     payment_method = fields.Selection(
         selection=PAYMENT_METHODS, default='unknown', required=True, index=True,
         help='How the shopper paid. Informational only: never marks the '
              'order as paid. Payment is recorded via account.payment.')
     channel_status = fields.Selection(
-        selection=CHANNEL_STATUS, default='pending', required=True, index=True,
+        selection=CHANNEL_STATUS, default='pending', required=True, index=True, copy=False,
         help='Integration status of the channel push.')
+
+    def _approval_snapshot(self):
+        self.ensure_one()
+        lines = [(line.product_id.id, line.name, line.product_uom_qty, line.product_uom_id.id,
+                  line.price_unit, line.discount, line.tax_ids.ids) for line in self.order_line]
+        values = (self.company_id.id, self.channel_id.id, self.external_id, self.partner_id.id,
+                  self.currency_id.id, self.amount_total, lines)
+        return hashlib.sha256(repr(values).encode()).hexdigest()
+
+    is_airline_order = fields.Boolean(compute='_compute_is_airline_order')
+
+    @api.depends('channel_id.code')
+    def _compute_is_airline_order(self):
+        for order in self:
+            order.is_airline_order = order.channel_id.sudo().code == 'airline'
+
+    def write(self, vals):
+        if {'channel_id', 'external_id', 'company_id'} & vals.keys():
+            for order in self.filtered('channel_id'):
+                if (vals.get('channel_id', order.channel_id.id) != order.channel_id.id
+                        or vals.get('external_id', order.external_id) != order.external_id
+                        or vals.get('company_id', order.company_id.id) != order.company_id.id):
+                    raise UserError(self.env._('Kênh, mã đơn và công ty của đơn đã nhập phải được giữ cố định.'))
+        return super().write(vals)
+
+    @api.constrains('state', 'channel_id')
+    def _require_airline_approval(self):
+        from .channel_job import _check_confirm_approval
+
+        for order in self.filtered(lambda rec: rec.state == 'sale' and rec.channel_id.sudo().code == 'airline'):
+            allowed, _suggestion_id = _check_confirm_approval(self.env, order.channel_id.sudo(), order, request=False)
+            if not allowed:
+                raise UserError(self.env._('Đơn Airline cần quản lý duyệt trước khi xác nhận.'))
+
+    def action_request_channel_approval(self):
+        from .channel_job import _check_confirm_approval
+
+        self.ensure_one()
+        self.check_access('write')
+        if (self.channel_id.code != 'airline' or self.state not in ('draft', 'sent')
+                or self.channel_id.company_id != self.company_id):
+            raise UserError(self.env._('Chỉ có thể gửi duyệt đơn Airline đang chờ xác nhận.'))
+        approved, _suggestion_id = _check_confirm_approval(self.env, self.channel_id, self)
+        message = self.env._('Đơn đã được duyệt.') if approved else self.env._('Đã gửi đơn tới mục Duyệt đơn từ kênh.')
+        return {'type': 'ir.actions.client', 'tag': 'display_notification',
+                'params': {'message': message, 'type': 'success'}}
+
+    @api.model
+    def _channel_orders_by_ref(self, channel, refs):
+        orders = self.search([
+            ('channel_id', '=', channel.id), ('company_id', '=', channel.company_id.id),
+            ('external_id', 'in', refs),
+        ])
+        grouped = orders.grouped('external_id')
+        result = {ref: matches for ref, matches in grouped.items() if len(matches) == 1}
+        duplicates = grouped.keys() - result.keys()
+        if duplicates:
+            # Older copies can share a reference. Only the original push can disambiguate them.
+            logs = self.env['channel.order.log'].search([
+                ('channel_id', '=', channel.id), ('external_id', 'in', list(duplicates)),
+                ('state', '=', 'done'), ('sale_order_id', '!=', False),
+            ])
+            for log in logs:
+                if log.sale_order_id in grouped[log.external_id]:
+                    result[log.external_id] = log.sale_order_id
+        return result
 
     def _channel_set_status(self, new_status):
         allowed = CHANNEL_STATUS_TRANSITIONS.get(self.channel_status, ())

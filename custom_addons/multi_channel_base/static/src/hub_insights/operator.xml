@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+    <t t-name="multi_channel_base.HubOperator">
+        <div class="o_action overflow-auto" t-att-aria-busy="state.busy">
+            <main class="container py-4">
+                <div class="d-flex flex-wrap gap-3 align-items-center mb-4">
+                    <h1 class="mb-0 me-auto">AI Operator</h1>
+                    <select class="form-select w-auto" aria-label="Câu hỏi" t-att-disabled="state.busy"
+                            t-on-change="ev => this.load(ev.target.value)">
+                        <option value="sales" t-att-selected="state.topic === 'sales'">Thực thu thay đổi thế nào?</option>
+                        <option value="issues" t-att-selected="state.topic === 'issues'">Kênh nào đang có lỗi?</option>
+                        <option value="stock" t-att-selected="state.topic === 'stock'">Kênh nào lệch tồn kho?</option>
+                    </select>
+                    <select class="form-select w-auto" aria-label="Kênh" t-att-disabled="state.busy"
+                            t-on-change="ev => this.load(state.topic, state.days, false, ev.target.value)">
+                        <option value="" t-att-selected="!state.channel">Tất cả kênh</option>
+                        <option t-foreach="state.data.channels" t-as="ch" t-key="ch.code"
+                                t-att-value="ch.code" t-att-selected="state.channel === ch.code" t-esc="ch.name"/>
+                    </select>
+                    <select t-if="state.topic !== 'stock'" class="form-select w-auto" aria-label="Ngày đặt đơn"
+                            t-att-disabled="state.busy" t-on-change="ev => this.load(state.topic, +ev.target.value)">
+                        <option value="1" t-att-selected="state.days === 1">Hôm nay (giờ Việt Nam)</option>
+                        <option t-foreach="[7, 30, 90]" t-as="days" t-key="days" t-att-value="days"
+                                t-att-selected="days === state.days"><t t-esc="days"/> ngày qua</option>
+                    </select>
+                    <button class="btn btn-secondary" t-on-click="() => this.load()" t-att-disabled="state.busy"
+                            title="Tải lại" aria-label="Tải lại"><i class="fa fa-refresh"/></button>
+                </div>
+                <form class="input-group mb-3" t-on-submit.prevent="ask">
+                    <input type="text" class="form-control" aria-label="Hỏi về kênh bán" required="required" maxlength="240"
+                           placeholder="Hôm nay WibuStore thực thu bao nhiêu?" t-model="state.question"/>
+                    <button class="btn btn-primary" type="submit" t-att-disabled="state.busy">Hỏi trợ lý</button>
+                </form>
+                <p t-if="state.hint" class="alert alert-info" role="status" t-esc="state.hint"/>
+                <section class="p-4 bg-view rounded border mb-4" aria-live="polite">
+                    <h2 class="h5 text-muted">Số liệu Odoo · Công ty đang chọn</h2>
+                    <p class="fs-4 mb-2" t-esc="state.data.summary"/>
+                    <p t-if="state.topic !== 'stock' and state.data.stale" class="text-warning">
+                        <t t-esc="state.data.stale"/> kênh chưa đồng bộ đủ dữ liệu hoặc đã quá 20 phút.
+                    </p>
+                    <button t-if="state.data.rows.length" class="btn btn-primary mt-2"
+                            t-on-click="() => this.load(state.topic, state.days, true)" t-att-disabled="state.busy">
+                        <i t-if="state.busy" class="fa fa-spinner fa-spin me-1"/>Phân tích với AI
+                    </button>
+                    <div t-if="state.data.advice" class="border-top mt-3 pt-3">
+                        <h3 class="h5">Gợi ý AI · <t t-esc="state.data.ai_shops.join(', ')"/></h3>
+                        <p class="mb-0" t-esc="state.data.advice"/>
+                    </div>
+                    <p t-elif="state.asked" class="mt-3 mb-0 text-muted">
+                        <t t-if="state.data.ai_shops.length">AI Gateway chưa trả lời. Bạn có thể kiểm tra số liệu Odoo bên dưới.</t>
+                        <t t-else="">Các kênh đang xem chưa bật quyền AI.</t>
+                    </p>
+                </section>
+                <article t-foreach="state.data.rows" t-as="row" t-key="row.id"
+                         class="d-flex flex-wrap align-items-center gap-3 py-3 border-bottom">
+                    <h2 class="h4 mb-0 me-auto" t-esc="row.name"/>
+                    <t t-foreach="links(row)" t-as="link" t-key="link_index">
+                        <button t-if="link[1]" class="btn btn-link px-0" t-on-click="() => this.details(row, link)">
+                            <t t-esc="link[0]"/> <i class="fa fa-angle-right"/>
+                        </button>
+                        <span t-else="" class="text-muted" t-esc="link[0]"/>
+                    </t>
+                </article>
+            </main>
+        </div>
+    </t>
+</templates>

@@ -14,6 +14,11 @@ from odoo import _, fields, http
 from odoo.exceptions import UserError, ValidationError
 from odoo.http import request
 
+from odoo.addons.multi_channel_base.models.channel_job import (
+    ChannelSyncJob,
+    _check_confirm_approval,
+    _return_quantities,
+)
 from odoo.addons.multi_channel_base.models.sale_order_channel import (
     PAYMENT_METHOD_CODES,
 )
@@ -102,13 +107,8 @@ def _forbidden(scope):
         'forbidden', _('Channel scope %s is not granted.') % scope, False)
 
 
-def service_order_push(env, channel_code, api_key, body):
-    """Plain-JSON order push. Returns (response_dict, http_status, audit_info).
-
-    Usable without HTTP (unit tests, gateway). Never raises: every failure
-    maps to an (error body, status) pair. P0 creates a draft order only —
-    no confirm, no delivery, no invoice.
-    """
+def service_order_push(env, channel_code, api_key, body, *, draft_only=False):
+    """The route selects draft-only mode independently of the submitted JSON."""
     info = _new_audit_info(None, '', '')
     channel = _get_channel(env, channel_code, api_key)
     info['channel'] = channel
@@ -116,6 +116,8 @@ def service_order_push(env, channel_code, api_key, body):
         return (*_fail('auth', _('Invalid channel or key.'), False), info)
     if _scope_denied(channel, 'scope_order_write'):
         return (*_forbidden('order_write'), info)
+    if draft_only and _scope_denied(channel, 'scope_ai'):
+        return (*_forbidden('ai'), info)
     if not isinstance(body, dict):
         return (*_fail('bad_request', _('Body must be a JSON object.'), False), info)
     external_id = body.get('external_id')
@@ -144,8 +146,10 @@ def service_order_push(env, channel_code, api_key, body):
         return (*_fail('rate_limited', _('Rate limit exceeded, retry later.'), True), info)
 
     Log = env['channel.order.log'].sudo()
-    info['fingerprint'] = _fingerprint(
-        {'items': items, 'customer': customer, 'payment_method': payment_method})
+    identity = {'items': items, 'customer': customer, 'payment_method': payment_method}
+    if draft_only:
+        identity['draft_only'] = True
+    info['fingerprint'] = _fingerprint(identity)
     existing = Log.search(
         [('channel_id', '=', channel.id), ('external_id', '=', external_id)], limit=1)
     if existing and existing.sale_order_id:
@@ -221,10 +225,9 @@ def service_order_push(env, channel_code, api_key, body):
         _logger.exception('order_push failed %s/%s', channel_code, external_id)
         _record_error(_('Internal error'))
         return (*_fail('create_failed', _('Internal error, retry later.'), True), info)
-    if channel.auto_invoice and channel.code != 'airline':
-        from odoo.addons.multi_channel_base.models.channel_job import ChannelSyncJob
+    if channel.code == 'airline' or (not draft_only and channel.auto_invoice):
         allowed, _suggestion_id = _check_confirm_approval(env, channel, order)
-        if allowed:
+        if allowed and channel.code != 'airline':
             ChannelSyncJob._enqueue(env, channel, 'confirm_order', external_id, {})
         # else: draft stays plus the approval suggestion the check created.
     return ({'success': True, 'data': {'order': order.name}}, 201, info)
@@ -398,10 +401,8 @@ def service_product(env, channel_code, api_key, sku):
 
 
 def _find_channel_order(env, channel, external_id):
-    return env['sale.order'].sudo().search([
-        ('channel_id', '=', channel.id),
-        ('external_id', '=', external_id),
-    ], limit=1)
+    orders = env['sale.order'].sudo()
+    return orders._channel_orders_by_ref(channel, [external_id]).get(external_id, orders)
 
 
 def _serialize_order(order):
@@ -488,8 +489,15 @@ def service_cancel_order(env, channel_code, api_key, external_id):
     return ({'success': True, 'data': _serialize_order(order)}, 200, info)
 
 
+def _completed_job(job):
+    try:
+        result = json.loads(job.result or '{}')
+    except ValueError:
+        result = {}
+    return {'job': job.id, 'state': 'done', 'result': result, 'duplicate': True}
+
+
 def _enqueue_op(env, channel_code, api_key, operation, ref, payload, audit_op):
-    from odoo.addons.multi_channel_base.models.channel_job import ChannelSyncJob
     info = _new_audit_info(None, ref if isinstance(ref, str) else '', '')
     channel = _get_channel(env, channel_code, api_key)
     info['channel'] = channel
@@ -504,19 +512,21 @@ def _enqueue_op(env, channel_code, api_key, operation, ref, payload, audit_op):
     if _rate_limited(env, channel):
         return (*_fail('rate_limited', _('Rate limit exceeded, retry later.'), True), info)
     try:
+        if operation == 'process_return':
+            quantities = _return_quantities(payload)
+            payload = {'lines': [
+                {'product_id': product_id, 'qty': qty} for product_id, qty in quantities.items()
+            ]} if quantities else {}
         job, created = ChannelSyncJob._enqueue(env, channel, operation, ref, payload or {})
+        if not job:
+            return (*_fail('conflict', _('Concurrent job creation, retry.'), True), info)
+        if not created and operation == 'process_return' and _return_quantities(job._payload_dict()) != quantities:
+            return (*_fail('conflict', _('A different return was already requested for this order.')), info)
     except (UserError, ValidationError) as exc:
         return (*_fail('validation', str(exc)[:500], False), info)
     if not created:
         if job.state == 'done':
-            import json as _json
-            try:
-                result = _json.loads(job.result or '{}')
-            except ValueError:
-                result = {}
-            return ({'success': True,
-                     'data': {'job': job.id, 'state': job.state,
-                             'result': result, 'duplicate': True}}, 200, info)
+            return ({'success': True, 'data': _completed_job(job)}, 200, info)
         if job.state in ('pending', 'running'):
             return ({'success': True,
                      'data': {'job': job.id, 'state': job.state,
@@ -550,9 +560,7 @@ def service_refund(env, channel_code, api_key, external_id, payload):
 
 def service_return(env, channel_code, api_key, external_id, payload):
     """Enqueue delivery return for a confirmed/delivered order."""
-    return _enqueue_op(env, channel_code, api_key, 'process_return',
-                       (external_id or '').strip(),
-                       payload if isinstance(payload, dict) else {}, 'return')
+    return _enqueue_op(env, channel_code, api_key, 'process_return', external_id, payload, 'return')
 
 
 def service_reconcile(env, channel_code, api_key, body):
@@ -767,6 +775,8 @@ def service_suggest(env, channel_code, api_key, body):
     if _rate_limited(env, channel):
         return (*_fail('rate_limited', _('Rate limit exceeded, retry later.'), True), info)
     try:
+        if body.get('kind') == 'approval':
+            return (*_fail('forbidden', _('Only Odoo can request order approval.'), False), info)
         suggestion = env['channel.ai.suggestion'].sudo().create_suggestion(
             channel,
             kind=body.get('kind'),
@@ -829,32 +839,6 @@ def service_trace(env, channel_code, api_key, body):
     return ({'success': True, 'data': {'trace': row.id}}, 201, info)
 
 
-def _check_confirm_approval(env, channel, order):
-    """Returns (allowed, suggestion_id). Orders above the channel threshold
-    need an approved approval suggestion; otherwise a draft is created and
-    the confirm is held with 403."""
-    threshold = channel.agent_approve_over or 0.0
-    if not threshold or order.amount_total <= threshold:
-        return True, None
-    Suggestion = env['channel.ai.suggestion'].sudo()
-    approved = Suggestion.search([
-        ('channel_id', '=', channel.id),
-        ('kind', '=', 'approval'),
-        ('target_model', '=', 'sale.order'),
-        ('target_res_id', '=', order.id),
-        ('state', '=', 'approved'),
-    ], limit=1, order='create_date desc')
-    if approved:
-        return True, approved.id
-    draft = Suggestion.create_suggestion(
-        channel, kind='approval', target_model='sale.order',
-        target_res_id=order.id, target_field='name',
-        content=_('Confirm order %s total %s %s over threshold %s.') % (
-            order.name, order.amount_total, order.currency_id.name, threshold),
-        source='agent-guard', model_name='policy', model_version='v1')
-    return False, draft.id
-
-
 class ChannelApi(http.Controller):
 
     def _parse_body(self):
@@ -867,7 +851,7 @@ class ChannelApi(http.Controller):
             body = json.loads(raw.decode('utf-8'))
         except (UnicodeDecodeError, ValueError):
             return None, _fail('bad_request', _('Body must be valid JSON.'), False)
-        if isinstance(body, dict) and 'params' in body and 'channel_code' not in body:
+        if isinstance(body, dict) and 'params' in body and 'channel_code' not in body and 'lines' not in body:
             # Tolerate JSON-RPC envelopes from the deprecated type='json' route.
             inner = body.get('params')
             if isinstance(inner, dict):
@@ -901,16 +885,23 @@ class ChannelApi(http.Controller):
 
     @http.route(['/api/channel/order_push', '/api/v1/channel/order_push'], type='http', auth='public', methods=['POST'], csrf=False)
     def order_push(self):
+        return self._order_push(draft_only=False)
+
+    @http.route(['/api/channel/order_push_draft', '/api/v1/channel/order_push_draft'],
+                type='http', auth='public', methods=['POST'], csrf=False)
+    def order_push_draft(self):
+        return self._order_push(draft_only=True)
+
+    def _order_push(self, *, draft_only):
         env = request.env
         body, err = self._parse_body()
         api_key = request.httprequest.headers.get('X-Channel-Key')
         if err:
             response, status = err
-            channel_code = body.get('channel_code') if isinstance(body, dict) else None
             return self._respond(env, 'order_push', response, status,
                                  _new_audit_info(None, '', ''))
         channel_code = body.get('channel_code') if isinstance(body, dict) else None
-        response, status, info = service_order_push(env, channel_code, api_key, body)
+        response, status, info = service_order_push(env, channel_code, api_key, body, draft_only=draft_only)
         return self._respond(env, 'order_push', response, status, info)
 
     @http.route(['/api/channel/stock/<string:sku>', '/api/v1/channel/stock/<string:sku>'], type='http', auth='public', methods=['GET'], csrf=False)
@@ -988,12 +979,27 @@ class ChannelApi(http.Controller):
             channel_code = body.get('channel_code') if isinstance(body, dict) else None
         order = None
         channel = _get_channel(env, channel_code, api_key)
-        if channel:
-            order = _find_channel_order(env, channel, external_id or '')
+        if channel and not _scope_denied(channel, 'scope_order_write'):
+            order = _find_channel_order(env, channel, external_id.strip())
+        elif channel:
+            return self._respond(env, 'confirm', *_forbidden('order_write'),
+                                 _new_audit_info(channel, external_id, ''))
         if channel and not order:
             response, status, info = service_get_order(env, channel_code, api_key, external_id)
             return self._respond(env, 'confirm', response, status, info)
-        if channel and order:
+        if order and order.state == 'sale' and channel.code == 'airline':
+            info = _new_audit_info(channel, order.external_id, '')
+            if _rate_limited(env, channel):
+                return self._respond(env, 'confirm', *_fail('rate_limited', _('Rate limit exceeded, retry later.'), True), info)
+            job = env['channel.sync.job'].sudo().search([
+                ('channel_id', '=', channel.id), ('operation', '=', 'confirm_order'),
+                ('external_id', '=', order.external_id), ('state', '=', 'done'),
+            ], limit=1)
+            data = _completed_job(job) if job else {
+                'state': 'done', 'result': {'order': order.name, 'duplicate': True}, 'duplicate': True,
+            }
+            return self._respond(env, 'confirm', {'success': True, 'data': data}, 200, info)
+        if order and order.state in ('draft', 'sent'):
             allowed, suggestion_id = _check_confirm_approval(env, channel, order)
             if not allowed:
                 response = {'success': False,
@@ -1064,17 +1070,24 @@ class ChannelApi(http.Controller):
     @http.route(['/api/channel/order/<string:external_id>/return', '/api/v1/channel/order/<string:external_id>/return'], type='http', auth='public', methods=['POST'], csrf=False)
     def order_return(self, external_id, channel_code=None):
         env = request.env
-        api_key = request.httprequest.headers.get('X-Channel-Key')
+        req = request.httprequest
+        api_key = req.headers.get('X-Channel-Key')
         body, err = self._parse_body()
-        if err and channel_code is None:
+        if (req.form or req.files or req.mimetype in ('application/x-www-form-urlencoded', 'multipart/form-data')
+                or set(req.args) - {'channel_code'} or len(req.args.getlist('channel_code')) > 1):
+            err = _fail('bad_request', _('Send return lines in the JSON body.'))
+        elif err and channel_code and not req.content_length and not req.data:
+            body, err = {}, None
+        elif channel_code and isinstance(body, dict) and body.get('channel_code', channel_code) != channel_code:
+            err = _fail('bad_request', _('Conflicting channel codes.'))
+        if err:
             response, status = err
             return self._respond(env, 'return', response, status,
                                  _new_audit_info(None, external_id, ''))
-        payload = body if isinstance(body, dict) else {}
-        if channel_code is None:
-            channel_code = payload.get('channel_code')
+        if channel_code is None and isinstance(body, dict):
+            channel_code = body.get('channel_code')
         response, status, info = service_return(
-            env, channel_code, api_key, external_id, payload)
+            env, channel_code, api_key, external_id, body)
         return self._respond(env, 'return', response, status, info)
 
     @http.route(['/api/channel/reconcile', '/api/v1/channel/reconcile'], type='http', auth='public', methods=['POST'], csrf=False)

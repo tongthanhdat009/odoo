@@ -8,6 +8,8 @@ from odoo.tests.common import HttpCase, new_test_user, tagged
 
 from odoo.addons.multi_channel_base.controllers.channel_api import service_product, service_stock
 
+from .test_shop_report import snapshot
+
 
 @tagged('post_install', '-at_install')
 class TestChannelOps(HttpCase):
@@ -114,6 +116,17 @@ class TestChannelOps(HttpCase):
                 self.assertFalse(order.invoice_ids)
                 self._request('airline' if code != 'airline' else 'wibu',
                               '/api/v1/channel/order/' + ref, status=404)
+                if code == 'airline':
+                    self.assertEqual(channel.agent_approve_over, 0)
+                    url = '/api/v1/channel/order/' + ref + '/confirm'
+                    error = self._request(code, url, {}, status=403)['error']
+                    self.assertEqual(error['code'], 'approval_required')
+                    self.assertEqual(self._request(code, url, {}, status=403)['error']['suggestion'],
+                                     error['suggestion'])
+                    self.assertFalse(channel.sync_job_ids)
+                    approval = self.env['channel.ai.suggestion'].browse(error['suggestion'])
+                    self.assertEqual(approval.target_res_id, order.id)
+                    approval.action_approve()
                 self._run_job(code, 'order/' + ref + '/confirm', {})
                 self.assertEqual(order.state, 'sale')
                 self.assertEqual(bool(order.picking_ids), code != 'airline')
@@ -170,8 +183,235 @@ class TestChannelOps(HttpCase):
         order = channel.order_log_ids.sale_order_id
         self.assertEqual(order.amount_total, 1090000)
         self.assertEqual(order.state, 'draft')
+        with self.assertRaises(UserError):
+            order.action_confirm()
         self.assertIn('SVC-52', order.order_line[1].name)
         self.assertFalse(channel.sync_job_ids)
+        job = self.env['channel.sync.job'].create({
+            'channel_id': channel.id, 'operation': 'confirm_order', 'external_id': 'PNR-QA',
+        })
+        self.assertEqual(job._process_one(), 'error')
+        self.assertEqual(order.state, 'draft')
+        self.assertEqual(channel.sync_job_ids, job)
+        response = self._request('airline', '/api/channel/order/PNR-QA/confirm', {}, status=403)
+        self.env['channel.ai.suggestion'].browse(response['error']['suggestion']).action_approve()
+        job.action_requeue()
+        self.assertEqual(job._process_one(), 'done', job.error)
+        self.assertEqual(order.state, 'sale')
+        self.assertEqual(channel.sync_job_ids, job)
+
+    def test_airline_orm_and_existing_draft(self):
+        channel = self.channels['airline']
+        orders = self.env['sale.order'].with_company(channel.company_id)
+        buyer = self.env['res.partner'].create({'name': 'Airline QA', 'company_id': channel.company_id.id})
+        values = {
+            'partner_id': buyer.id, 'company_id': channel.company_id.id,
+            'channel_id': channel.id, 'external_id': 'LEGACY-AIR',
+            'order_line': [Command.create({'product_id': self.products['airline'].id, 'price_unit': 300000})],
+        }
+        with self.assertRaisesRegex(UserError, 'Airline'):
+            orders.create(dict(values, state='sale'))
+        order = orders.create(values)
+        for change in [{'state': 'sale'}, {'state': 'sale', 'is_airline_order': False},
+                       {'channel_id': False}, {'channel_id': self.channels['wibu'].id},
+                       {'external_id': False}]:
+            with self.assertRaises(UserError):
+                order.write(change)
+        self.assertEqual(order.state, 'draft')
+        order.action_request_channel_approval()
+        order.action_request_channel_approval()
+        approval = self.env['channel.ai.suggestion'].search([
+            ('channel_id', '=', channel.id), ('target_res_id', '=', order.id), ('kind', '=', 'approval'),
+        ])
+        self.assertEqual(len(approval), 1)
+        approval.action_approve()
+        order.action_confirm()
+        self.assertEqual(order.state, 'sale')
+        self.assertFalse(order.invoice_ids)
+
+    def test_airline_personal_defaults_cannot_approve(self):
+        channel = self.channels['airline']
+        company = channel.company_id
+        seller = new_test_user(self.env, login='airline_submitter', groups='sales_team.group_sale_salesman',
+                               company_id=company.id, company_ids=[Command.set(company.ids)])
+        defaults = self.env['ir.default'].with_user(seller)
+        defaults.set('channel.ai.suggestion', 'state', 'approved', user_id=True)
+        defaults.set('channel.ai.suggestion', 'approved_by', seller.id, user_id=True)
+        buyer = self.env['res.partner'].create({'name': 'Airline QA', 'company_id': company.id})
+        order = self.env['sale.order'].with_company(company).create({
+            'company_id': company.id, 'channel_id': channel.id, 'external_id': 'AIR-DEFAULT',
+            'user_id': seller.id, 'partner_id': buyer.id,
+            'order_line': [Command.create({'product_id': self.products['airline'].id, 'price_unit': 300000})],
+        })
+        order.with_user(seller).action_request_channel_approval()
+        approval = self.env['channel.ai.suggestion'].search([
+            ('channel_id', '=', channel.id), ('target_res_id', '=', order.id), ('kind', '=', 'approval'),
+        ])
+        self.assertEqual(approval.state, 'draft')
+        self.assertFalse(approval.approved_by)
+        with self.assertRaisesRegex(UserError, 'Airline'):
+            order.action_confirm()
+
+    def test_airline_confirm_replay_without_snapshot(self):
+        channel = self.channels['airline']
+        channel.auto_invoice = True
+        self._request(channel.code, '/api/v1/channel/order_push', {
+            'external_id': 'AIR-OLD', 'payment_method': 'internal',
+            'items': [{'sku': 'FLIGHT-7-2', 'qty': 1, 'price_vnd': 300000}],
+        }, status=201)
+        order = channel.order_log_ids.sale_order_id.with_company(channel.company_id)
+        suggestions = self.env['channel.ai.suggestion']
+        domain = [('channel_id', '=', channel.id), ('target_res_id', '=', order.id), ('kind', '=', 'approval')]
+        approval = suggestions.search(domain)
+        approval.action_approve()
+        order.action_confirm()
+        approval.approval_snapshot = False
+        path = '/api/v1/channel/order/AIR-OLD/confirm'
+        self.assertTrue(self._request(channel.code, path, {})['data']['duplicate'])
+        self.assertFalse(channel.sync_job_ids)
+        job = self.env['channel.sync.job'].create({
+            'channel_id': channel.id, 'operation': 'confirm_order', 'external_id': order.external_id,
+        })
+        self.assertEqual(job._process_one(), 'done', job.error)
+        self.assertTrue(json.loads(job.result)['duplicate'])
+        replay = self._request(channel.code, path, {})['data']
+        self.assertTrue(replay['duplicate'])
+        self.assertEqual(replay['job'], job.id)
+        self.assertEqual(suggestions.search(domain), approval)
+        self.assertEqual(channel.sync_job_ids, job)
+        self.assertFalse(order.invoice_ids)
+
+    def test_airline_ai_draft_has_approval_but_no_financial_job(self):
+        channel = self.channels['airline']
+        channel.write({'scope_ai': True, 'auto_invoice': True})
+        self._request(channel.code, '/api/v1/channel/order_push_draft', {
+            'external_id': 'AI-AIR', 'payment_method': 'internal',
+            'items': [{'sku': 'FLIGHT-7-2', 'qty': 1, 'price_vnd': 300000}],
+        }, status=201)
+        order = channel.order_log_ids.sale_order_id
+        self.assertEqual(order.state, 'draft')
+        self.assertFalse(channel.sync_job_ids)
+        approval = self.env['channel.ai.suggestion'].search([
+            ('channel_id', '=', channel.id), ('target_res_id', '=', order.id), ('kind', '=', 'approval'),
+        ])
+        self.assertEqual(len(approval), 1)
+        approval.action_approve()
+        order.order_line.price_unit = 450000
+        with self.assertRaises(UserError):
+            order.write({'state': 'sale'})
+
+    def test_ai_push_stays_draft_on_auto_invoice_channel(self):
+        channel = self.channels['wibu']
+        channel.write({'auto_invoice': True, 'scope_ai': True})
+        body = {'external_id': 'WB-AI', 'items': [{'sku': 'FIG-001', 'qty': 1, 'price_vnd': 100000}],
+                'payment_method': 'cod', 'draft_only': False, 'confirm': True, 'post': True}
+        path = '/api/v1/channel/order_push_draft'
+        self._request(channel.code, path, body, status=201)
+        self.assertTrue(self._request(channel.code, path, body)['data']['duplicate'])
+        self._request(channel.code, '/api/channel/order_push', body, status=409)
+        order = channel.order_log_ids.sale_order_id
+        self.assertEqual(order.state, 'draft')
+        self.assertFalse(order.invoice_ids)
+        self.assertFalse(channel.sync_job_ids)
+        for scope in ('scope_ai', 'scope_order_write'):
+            channel[scope] = False
+            self._request(channel.code, path, body, status=403)
+            channel[scope] = True
+
+    def test_channel_order_copy_and_legacy_duplicates(self):
+        channel = self.channels['wibu']
+        self._request(channel.code, '/api/v1/channel/order_push', {
+            'external_id': 'WB-COPY', 'payment_method': 'cod',
+            'items': [{'sku': 'FIG-001', 'qty': 1, 'price_vnd': 100000}],
+        }, status=201)
+        order = channel.order_log_ids.sale_order_id.with_company(channel.company_id)
+        copy = order.copy()
+        self.assertFalse(copy.channel_id)
+        self.assertFalse(copy.external_id)
+        self.assertEqual(copy.channel_status, 'pending')
+        legacy = order.copy({'channel_id': channel.id, 'external_id': order.external_id})
+        result = self._request(channel.code, '/api/v1/channel/order/WB-COPY')
+        self.assertEqual(result['data']['order'], order.name)
+        reports = self.env['channel.shop.order']
+        reports._import_page(channel, {'items': [snapshot(external_id='WB-COPY')], 'has_more': False})
+        self.assertEqual(reports.search([('channel_id', '=', channel.id)]).sale_order_id, order)
+        self._run_job(channel.code, 'order/WB-COPY/confirm', {})
+        self.assertEqual(order.state, 'sale')
+        self.assertEqual(legacy.state, 'draft')
+        channel.order_log_ids.unlink()
+        self._request(channel.code, '/api/v1/channel/order/WB-COPY', status=404)
+
+    def test_return_rejects_form_and_query_lines(self):
+        channel = self.channels['wibu']
+        url = '/api/v1/channel/order/WB-INPUT/return'
+        headers = {'X-Channel-Key': channel.api_key}
+        params = {'channel_code': channel.code, 'lines': '[{"product_id": 1, "qty": 1}]'}
+        for options in ({'data': params}, {'params': params}, {'params': params, 'json': {'channel_code': channel.code}},
+                        {'params': {'channel_code': channel.code}, 'data': '{"lines":'}):
+            response = self.url_open(url, method='POST', headers=headers, **options)
+            self.assertEqual(response.status_code, 400, response.content[:500])
+        self.assertFalse(channel.sync_job_ids)
+        response = self.url_open(url, method='POST', params={'channel_code': channel.code}, headers=headers)
+        self.assertEqual(response.status_code, 202)
+        self.env.invalidate_all()
+        self.assertEqual(channel.sync_job_ids._payload_dict(), {})
+
+    def test_partial_return_and_retries(self):
+        channel = self.channels['wibu']
+        self._request(channel.code, '/api/v1/channel/order_push', {
+            'external_id': 'WB-RET', 'payment_method': 'cod',
+            'items': [{'sku': 'FIG-001', 'qty': 3, 'price_vnd': 100000},
+                      {'sku': 'P6-SHARED', 'qty': 2, 'price_vnd': 50000}],
+        }, status=201)
+        self._run_job(channel.code, 'order/WB-RET/confirm', {})
+        delivery = channel.order_log_ids.sale_order_id.picking_ids.with_company(channel.company_id)
+        delivery.button_validate()
+        self.assertEqual(delivery.state, 'done')
+        url = '/api/v1/channel/order/WB-RET/return'
+        product = self.products['wibu']
+        line = {'product_id': product.id, 'qty': 1}
+        for lines in ([], None, [None], [line, line], [dict(line, qty=False)], [dict(line, qty='NaN')],
+                      [dict(line, qty=4)], [dict(line, product_id=self.products['airline'].id)]):
+            self._request(channel.code, url, {'lines': lines}, status=422)
+        self.assertFalse(channel.sync_job_ids.filtered(lambda job: job.operation == 'process_return'))
+        body = {'lines': [line]}
+        accepted = self._request(channel.code, url, body, status=202)
+        job = self.env['channel.sync.job'].browse(accepted['data']['job'])
+        self._request(channel.code, url, {}, status=409)
+        self.assertEqual(job._process_one(), 'done', job.error)
+        replay = self._request(channel.code, url, body)
+        self.assertTrue(replay['data']['duplicate'])
+        self.assertEqual(replay['data']['job'], job.id)
+        self._request(channel.code, url, {'lines': [dict(line, qty=2)]}, status=409)
+        self.assertEqual(len(delivery.return_ids), 1)
+        self.assertEqual(delivery.return_ids.move_ids.product_id, product)
+        self.assertEqual(delivery.return_ids.move_ids.product_uom_qty, 1)
+
+    def test_return_rejects_unknown_excess_and_damaged_payloads(self):
+        channel = self.channels['wibu']
+        product = self.products['wibu']
+        self._request(channel.code, '/api/v1/channel/order_push', {
+            'external_id': 'WB-BAD', 'payment_method': 'cod',
+            'items': [{'sku': 'FIG-001', 'qty': 2, 'price_vnd': 100000}],
+        }, status=201)
+        self._run_job(channel.code, 'order/WB-BAD/confirm', {})
+        delivery = channel.order_log_ids.sale_order_id.picking_ids.with_company(channel.company_id)
+        delivery.button_validate()
+        job = self.env['channel.sync.job'].create({
+            'channel_id': channel.id, 'operation': 'process_return', 'external_id': 'WB-BAD',
+        })
+        for payload in (
+            json.dumps({'lines': [{'product_id': product.id, 'qty': 3}]}),
+            json.dumps({'lines': [{'product_id': product.id, 'qty': 1}, {'product_id': self.shared.id, 'qty': 1}]}),
+            '{"lines": [',
+        ):
+            job.payload = payload
+            self.assertEqual(job._process_one(), 'error', payload)
+            self.assertFalse(delivery.return_ids)
+            job.action_requeue()
+        job.payload = '{}'
+        self.assertEqual(job._process_one(), 'done', job.error)
+        self.assertEqual(delivery.return_ids.move_ids.product_uom_qty, 2)
 
     def test_inclusive_vnd_preserves_tax_and_collected_total(self):
         channel = self.channels['wibu']

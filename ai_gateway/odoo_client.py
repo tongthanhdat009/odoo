@@ -48,7 +48,7 @@ class OdooChannelClient:
 
     def order_push_draft(self, body):
         payload = dict(body, channel_code=self.channel_code)
-        return self._do('POST', '/api/v1/channel/order_push', json=payload)
+        return self._do('POST', '/api/v1/channel/order_push_draft', json=payload)
 
     def invoice_status(self, external_id):
         data = self.order_get(external_id)

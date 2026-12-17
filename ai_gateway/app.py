@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.security import APIKeyHeader
 
 from .agent import Agent, AgentBudgetExceeded
+from .hub_insights import InsightInput, InsightReply, analyze
 from .llm import FakeLLM, LLMClient, LLMError
 from .odoo_client import OdooAPIError, OdooChannelClient
 from .request_draft import DraftInput, RequestDraft, make_draft
@@ -75,6 +76,30 @@ def request_draft(body: DraftInput = Depends(_read_draft)) -> RequestDraft:
         return make_draft(llm, body)
     except (LLMError, ValueError, RecursionError):
         raise HTTPException(status_code=502, detail='draft unavailable') from None
+
+
+async def _read_insights(request: Request, key: str | None = Depends(gateway_header)) -> InsightInput:
+    _check_key(key or '', required=True)
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 4096:
+            raise HTTPException(status_code=413, detail='request too large')
+        body.extend(chunk)
+    try:
+        return InsightInput.model_validate_json(body)
+    except ValueError:
+        raise HTTPException(status_code=422, detail='invalid aggregate data') from None
+
+
+@app.post('/hub/insights', openapi_extra={'requestBody': {
+    'required': True, 'content': {'application/json': {'schema': InsightInput.model_json_schema()}},
+}})
+def hub_insights(body: InsightInput = Depends(_read_insights)) -> InsightReply:
+    fake = {'final': 'Kiểm tra thời điểm đồng bộ trước khi đối chiếu số liệu.'}
+    try:
+        return analyze(_llm(timeout=12.0, fake_script=[fake]), body)
+    except (LLMError, ValueError, RecursionError):
+        raise HTTPException(status_code=502, detail='analysis unavailable') from None
 
 
 @app.post('/suggest')

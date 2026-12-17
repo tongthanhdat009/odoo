@@ -14,3 +14,6 @@ from . import channel_reconcile
 from . import channel_discuss_bot
 from . import mail_bot
 from . import shop_report
+from . import channel_hub
+from . import hub_customer
+from . import hub_operator

@@ -12,4 +12,6 @@ from . import (
     test_order_push,
     test_discuss_bot,
     test_shop_report,
+    test_hub,
+    test_hub_insights,
 )

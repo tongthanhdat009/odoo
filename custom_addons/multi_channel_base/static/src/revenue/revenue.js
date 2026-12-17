@@ -4,9 +4,9 @@ import { user } from "@web/core/user";
 import { useService } from "@web/core/utils/hooks";
 import { KeepLast } from "@web/core/utils/concurrency";
 import { deserializeDateTime } from "@web/core/l10n/dates";
+import { downloadFile } from "@web/core/network/download";
 
 const vnd = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
-const totals = ["net", "paid", "refunded", "discount", "services", "count"];
 
 class ShopRevenue extends Component {
     static template = "multi_channel_base.ShopRevenue";
@@ -18,6 +18,9 @@ class ShopRevenue extends Component {
         this.request = new KeepLast();
         this.state = useState({ days: 0, all: true, busy: false, data: null });
         this.multiple = user.allowedCompanies.length > user.activeCompanies.length;
+        onWillStart(async () => {
+            this.canExport = user.isAdmin || (await user.hasGroup("base.group_allow_export"));
+        });
         onWillStart(() => this.reload());
     }
 
@@ -29,18 +32,33 @@ class ShopRevenue extends Component {
             const data = await this.request.add(
                 this.orm.call("channel.shop.order", "dashboard", [days], { context })
             );
-            const total = {};
-            for (const key of totals) {
-                total[key] = data.shops.reduce((sum, shop) => sum + shop[key], 0);
-            }
-            total.positive = data.shops.reduce((sum, shop) => sum + Math.max(0, shop.net), 0);
+            const positive = data.shops.reduce((sum, shop) => sum + Math.max(0, shop.net), 0);
             for (const shop of data.shops) {
-                shop.share = total.positive ? (100 * Math.max(0, shop.net)) / total.positive : 0;
+                shop.share = positive ? (100 * Math.max(0, shop.net)) / positive : 0;
             }
-            Object.assign(this.state, { days, all, data, total });
+            const peak = Math.max(1, ...data.trend.map((point) => Math.abs(point.net)));
+            Object.assign(this.state, { days, all, data, context, total: data.totals, peak });
         } finally {
             this.state.busy = false;
         }
+    }
+
+    async exportExcel() {
+        const { days, context } = this.state;
+        const encoded = await this.orm.call("channel.shop.order", "export_xlsx", [days], { context });
+        const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
+        downloadFile(bytes, "Doanh-thu-da-kenh.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    }
+
+    exportPdf() {
+        return this.action.doAction({
+            type: "ir.actions.report",
+            name: "Doanh thu đa kênh",
+            report_type: "qweb-pdf",
+            report_name: "multi_channel_base.shop_revenue_pdf",
+            context: this.state.context,
+            data: { days: this.state.days },
+        });
     }
 
     money(value) {
@@ -54,7 +72,7 @@ class ShopRevenue extends Component {
     alerts(shop) {
         const issues = [
             ["needs_review", "đơn chờ duyệt", "channel.shop.order", [["sale_order_id.state", "in", ["draft", "sent"]]]],
-            ["mismatch", "đơn lệch", "channel.shop.order", [["match_state", "=", "mismatch"]]],
+            ["mismatch", "đơn lệch tiền hoặc hóa đơn", "channel.shop.order", [["match_state", "=", "mismatch"]]],
             ["missing", "đơn thiếu chứng từ", "channel.shop.order", [["match_state", "=", "missing"]]],
             ["stock", "mã lệch tồn", "channel.sync.alert", [["kind", "=", "stock_mismatch"], ["state", "!=", "resolved"]]],
             ["orders", "lần đẩy đơn lỗi", "channel.order.log", [["state", "=", "error"]]],
@@ -64,6 +82,23 @@ class ShopRevenue extends Component {
         return issues.filter(([key]) => shop[key]).map(([key, label, model, domain]) => ({
             key, label: shop[key] + " " + label, model, domain,
         }));
+    }
+
+    transactions(shop) {
+        return Object.entries(this.state.data.transaction_labels)
+            .filter(([key]) => key !== "na" && shop.transactions[key])
+            .map(([key, label]) => ({
+                key, label, count: shop.transactions[key],
+                matched: ["matched", "confirmed"].includes(key),
+                domain: [["transaction_state", "=", key]],
+            }));
+    }
+
+    methodDetails(shop, method) {
+        return this.details(shop, {
+            label: method.label,
+            domain: [["payment_method", "=", method.method]],
+        });
     }
 
     async details(shop, issue) {

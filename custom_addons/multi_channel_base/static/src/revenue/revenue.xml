@@ -14,6 +14,7 @@
                         <select class="form-select mc-days" aria-label="Thời gian theo ngày đặt"
                                 t-on-change="ev => this.reload(+ev.target.value)">
                             <option value="0">Toàn bộ lịch sử</option>
+                            <option value="1">Hôm nay (giờ Việt Nam)</option>
                             <option value="7">7 ngày qua</option>
                             <option value="30">30 ngày qua</option>
                             <option value="90">90 ngày qua</option>
@@ -22,12 +23,23 @@
                         <button class="btn btn-secondary" t-on-click="() => this.reload()" t-att-disabled="state.busy" title="Tải lại" aria-label="Tải lại">
                             <i t-att-class="state.busy ? 'fa fa-spinner fa-spin' : 'fa fa-refresh'"/>
                         </button>
+                        <button t-if="canExport" class="btn btn-secondary" t-on-click="exportExcel" t-att-disabled="state.busy">
+                            <i class="fa fa-file-excel-o me-1"/> Excel
+                        </button>
+                        <button class="btn btn-secondary" t-on-click="exportPdf" t-att-disabled="state.busy">
+                            <i class="fa fa-file-pdf-o me-1"/> PDF
+                        </button>
                     </div>
                 </header>
                 <section class="mc-summary">
                     <div>
                         <div>Thực thu theo ngày đặt</div>
                         <strong t-esc="money(state.total.net)"/>
+                        <div t-if="state.days" class="mc-comparison">
+                            <t t-if="state.days === 1">Cùng giờ hôm qua</t>
+                            <t t-else=""><t t-esc="state.days"/> ngày trước đó</t> · <t t-esc="money(state.total.previous_net)"/>
+                            <div>Chênh lệch <b t-esc="money(state.total.net - state.total.previous_net)"/></div>
+                        </div>
                         <button class="mc-details" t-on-click="() => this.details()">Xem <t t-esc="state.total.count"/> đơn <i class="fa fa-angle-right"/></button>
                     </div>
                     <dl>
@@ -35,8 +47,11 @@
                         <div><dt>Đã hoàn</dt><dd t-esc="money(state.total.refunded)"/></div>
                         <div><dt>Giảm giá</dt><dd t-esc="money(state.total.discount)"/></div>
                         <div><dt>Dịch vụ và vận chuyển</dt><dd t-esc="money(state.total.services)"/></div>
+                        <div><dt>Đơn đã hủy</dt><dd t-esc="state.total.cancelled"/></div>
+                        <div><dt>Đơn có hoàn tiền</dt><dd t-esc="state.total.refund_count"/></div>
                     </dl>
                 </section>
+                <p class="mt-2 text-muted">Chưa đủ dữ liệu giá vốn theo đơn để tính lợi nhuận.</p>
                 <p t-if="multiple and state.all and state.data.shops.length" class="mt-2 text-muted">
                     Khi mở chi tiết, Odoo sẽ chọn thêm công ty của shop tương ứng.
                 </p>
@@ -56,10 +71,37 @@
                             <dl>
                                 <div><dt>Đã thu</dt><dd t-esc="money(shop.paid)"/></div>
                                 <div><dt>Đã hoàn</dt><dd t-esc="money(shop.refunded)"/></div>
-                                <div><dt>Khớp chứng từ</dt><dd><t t-esc="shop.matched"/> đơn</dd></div>
+                                <div t-if="state.days"><dt>Thực thu kỳ trước</dt><dd t-esc="money(shop.previous_net)"/></div>
+                                <div t-if="shop.cancelled">
+                                    <dt>Đã hủy</dt>
+                                    <dd><button class="mc-link" t-on-click="() => this.details(shop, {label: 'Đã hủy', domain: [['status', '=', 'cancelled']]})">
+                                        <t t-esc="shop.cancelled"/> đơn
+                                    </button></dd>
+                                </div>
+                                <div t-if="shop.refund_count">
+                                    <dt>Có hoàn tiền</dt>
+                                    <dd><button class="mc-link" t-on-click="() => this.details(shop, {label: 'Có hoàn tiền', domain: [['refunded', '>', 0]]})">
+                                        <t t-esc="shop.refund_count"/> đơn
+                                    </button></dd>
+                                </div>
+                                <div t-if="shop.partial_refund">
+                                    <dt>Trong đó hoàn một phần</dt>
+                                    <dd><button class="mc-link" t-on-click="() => this.details(shop, {label: 'Hoàn một phần', domain: [['status', '=', 'partial_refund']]})">
+                                        <t t-esc="shop.partial_refund"/> đơn
+                                    </button></dd>
+                                </div>
+                                <div><dt>Khớp hóa đơn</dt><dd><t t-esc="shop.matched"/> đơn</dd></div>
                                 <div><dt>Thu một phần</dt><dd><t t-esc="shop.deposit"/> đơn</dd></div>
                                 <div><dt>Chưa thu</dt><dd><t t-esc="shop.pending"/> đơn</dd></div>
                             </dl>
+                            <t t-set="references" t-value="transactions(shop)"/>
+                            <div t-if="references.length" class="mc-references">
+                                <h4>Đối soát mã giao dịch</h4>
+                                <button t-foreach="references" t-as="ref" t-key="ref.key" class="mc-issue"
+                                        t-att-class="{'mc-matched': ref.matched}" t-on-click="() => this.details(shop, ref)">
+                                    <span><t t-esc="ref.count"/> · <t t-esc="ref.label"/></span><i class="fa fa-angle-right"/>
+                                </button>
+                            </div>
                             <div class="mc-status">
                                 <div t-att-class="{'mc-warning': shop.stale or shop.error}">
                                     Đơn hàng · <t t-esc="timestamp(shop.last)"/>
@@ -78,6 +120,58 @@
                             </button>
                         </article>
                     </div>
+                    <t t-if="state.total.count">
+                        <h2>Phương thức thanh toán</h2>
+                        <div class="mc-table">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Kênh</th><th>Phương thức</th><th>Đơn</th>
+                                        <th>Đã thu</th><th>Đã hoàn</th><th>Thực thu</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <t t-foreach="state.data.shops" t-as="shop" t-key="shop.id">
+                                        <tr t-foreach="shop.methods" t-as="method" t-key="method.method">
+                                            <td t-esc="shop.name"/>
+                                            <td><button class="mc-link" t-on-click="() => this.methodDetails(shop, method)" t-esc="method.label"/></td>
+                                            <td t-esc="method.count"/>
+                                            <td t-esc="money(method.paid)"/>
+                                            <td t-esc="money(method.refunded)"/>
+                                            <td><b t-esc="money(method.net)"/></td>
+                                        </tr>
+                                    </t>
+                                </tbody>
+                            </table>
+                        </div>
+                        <h2>Xu hướng thực thu</h2>
+                        <p class="text-muted" t-if="!state.days">12 tháng có đơn gần nhất</p>
+                        <p class="text-muted" t-else="" t-esc="state.days &lt;= 30 ? 'Theo ngày có đơn' : 'Theo tháng có đơn'"/>
+                        <div class="mc-trend">
+                            <div class="mc-point" t-foreach="state.data.trend" t-as="point" t-key="point.label">
+                                <span t-esc="point.label"/>
+                                <div class="mc-bar" aria-hidden="true">
+                                    <div t-att-class="{'mc-negative': point.net &lt; 0}"
+                                         t-att-style="'width:' + (100 * Math.abs(point.net) / state.peak) + '%'"/>
+                                </div>
+                                <b t-esc="money(point.net)"/>
+                            </div>
+                        </div>
+                        <h2>Sản phẩm theo số đơn</h2>
+                        <p class="text-muted">Tối đa 5 sản phẩm mỗi kênh, tính trên đơn đã thu hoặc hoàn một phần có liên kết với Odoo.</p>
+                        <div class="mc-grid">
+                            <section class="mc-products" t-foreach="state.data.shops" t-as="shop" t-key="shop.id">
+                                <h3 t-esc="shop.name"/>
+                                <p t-if="!shop.products.length" class="mb-0 text-muted">Chưa có dòng sản phẩm đủ điều kiện.</p>
+                                <ol t-else="">
+                                    <li t-foreach="shop.products" t-as="product" t-key="product_index">
+                                        <span t-esc="product.name"/>
+                                        <b><t t-esc="product.count"/> đơn</b>
+                                    </li>
+                                </ol>
+                            </section>
+                        </div>
+                    </t>
                 </t>
             </main>
         </div>

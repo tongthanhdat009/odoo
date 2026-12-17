@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_hub_customer_link_list" model="ir.ui.view">
+        <field name="name">channel.hub.customer.link.list</field>
+        <field name="model">channel.hub.customer.link</field>
+        <field name="arch" type="xml">
+            <list edit="0" import="0">
+                <field name="channel_id"/>
+                <field name="partner_id"/>
+                <field name="peer_channel_id"/>
+                <field name="peer_partner_id"/>
+                <field name="create_uid" string="Người xác minh"/>
+                <field name="create_date" string="Thời điểm xác minh"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_hub_customer_link_form" model="ir.ui.view">
+        <field name="name">channel.hub.customer.link.form</field>
+        <field name="model">channel.hub.customer.link</field>
+        <field name="arch" type="xml">
+            <form duplicate="0">
+                <sheet>
+                    <group>
+                        <group string="Hồ sơ đang xem">
+                            <field name="channel_id" readonly="1" force_save="1" options="{'no_open': True}"/>
+                            <field name="partner_id" readonly="1" force_save="1"/>
+                        </group>
+                        <group string="Hồ sơ cần xác minh">
+                            <field name="peer_channel_id" domain="[('id', '!=', channel_id)]"
+                                   options="{'no_create': True, 'no_open': True}"/>
+                            <field name="peer_partner_id" domain="[('sale_order_ids.channel_id', '=', peer_channel_id)]"
+                                   options="{'no_create': True}" readonly="not peer_channel_id"/>
+                        </group>
+                    </group>
+                    <p>Hãy đối chiếu thông tin khách hàng và đơn hàng ở cả hai kênh trước khi xác minh.</p>
+                    <field name="verified"/><label for="verified"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_hub_customer_search" model="ir.ui.view">
+        <field name="name">sale.order.customer.search</field>
+        <field name="model">sale.order</field>
+        <field name="priority" eval="99"/>
+        <field name="arch" type="xml">
+            <search>
+                <field name="partner_id" string="Khách hàng"/>
+                <field name="external_id" string="Mã đơn tại shop"/>
+                <field name="channel_id" string="Kênh"/>
+                <filter name="by_channel" string="Kênh" context="{'group_by': 'channel_id'}"/>
+                <filter name="by_customer" string="Khách hàng" context="{'group_by': 'partner_id'}"/>
+            </search>
+        </field>
+    </record>
+    <record id="view_hub_customer_list" model="ir.ui.view">
+        <field name="name">sale.order.customer.list</field>
+        <field name="model">sale.order</field>
+        <field name="priority" eval="99"/>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0" default_order="date_order desc, id desc">
+                <field name="partner_id" string="Khách hàng"/>
+                <field name="channel_id" string="Kênh"/>
+                <field name="date_order" string="Ngày đặt"/>
+                <field name="external_id" string="Mã đơn tại shop"/>
+                <field name="state" string="Trạng thái" widget="badge"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_hub_customer_form" model="ir.ui.view">
+        <field name="name">sale.order.customer.form</field>
+        <field name="model">sale.order</field>
+        <field name="priority" eval="99"/>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0" duplicate="0">
+                <header>
+                    <button name="action_hub_links" type="object" string="Quản lý liên kết"
+                            groups="sales_team.group_sale_manager" class="btn-primary"/>
+                    <field name="hub_support" invisible="1" groups="sales_team.group_sale_manager"/>
+                    <button name="action_hub_support" type="object" string="Lịch sử hỗ trợ"
+                            invisible="not hub_support" groups="sales_team.group_sale_manager"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="partner_id" readonly="1"/></h1>
+                        <field name="channel_id" readonly="1" options="{'no_open': True}"/>
+                    </div>
+                    <div groups="sales_team.group_sale_manager">
+                        <p class="text-muted">Gồm đơn của khách tại kênh này và các hồ sơ được xác minh trực tiếp trong công ty đang chọn.</p>
+                        <group invisible="not hub_receipt_ids">
+                            <group>
+                                <field name="hub_net"/>
+                                <field name="hub_last_purchase"/>
+                            </group>
+                            <group>
+                                <field name="hub_purchases"/>
+                                <field name="hub_recent"/>
+                            </group>
+                        </group>
+                        <p invisible="hub_receipt_ids" class="text-muted">Chưa có dữ liệu thu và hoàn tiền từ shop cho các đơn đã liên kết.</p>
+                        <p invisible="not hub_receipt_ids" class="text-muted">Thực chi dựa trên các khoản thu và hoàn đã đồng bộ bằng VND. Tần suất tính đơn đã thanh toán còn giá trị sau hoàn.</p>
+                        <notebook>
+                            <page string="Hoạt động">
+                                <field name="hub_activity_ids">
+                                    <list create="0" edit="0" delete="0">
+                                        <field name="date_order" string="Ngày đặt"/>
+                                        <field name="channel_id" string="Kênh"/>
+                                        <field name="partner_id" string="Khách hàng"/>
+                                        <field name="external_id" string="Mã đơn tại shop"/>
+                                        <field name="name" string="Đơn Odoo"/>
+                                        <field name="state" widget="badge"/>
+                                        <field name="currency_id" column_invisible="True"/>
+                                        <field name="amount_total" string="Giá trị đơn"/>
+                                    </list>
+                                </field>
+                            </page>
+                            <page string="Chi tiêu">
+                                <field name="hub_receipt_ids">
+                                    <list create="0" edit="0" delete="0">
+                                        <field name="ordered_at"/>
+                                        <field name="channel_id"/>
+                                        <field name="external_id"/>
+                                        <field name="status" widget="badge"/>
+                                        <field name="currency_id" column_invisible="True"/>
+                                        <field name="paid"/>
+                                        <field name="refunded"/>
+                                        <field name="net"/>
+                                    </list>
+                                </field>
+                            </page>
+                            <page string="Liên kết đã xác minh">
+                                <field name="hub_link_ids"/>
+                            </page>
+                        </notebook>
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_hub_customer" model="ir.actions.act_window">
+        <field name="name">Customer 360</field>
+        <field name="path">hub-customers</field>
+        <field name="res_model">sale.order</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_hub_customer_search"/>
+        <field name="domain">[('channel_id', '!=', False), ('channel_id.company_id', 'in', allowed_company_ids)]</field>
+        <field name="context">{'search_default_by_channel': 1, 'search_default_by_customer': 2}</field>
+        <field name="view_ids" eval="[(5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('view_hub_customer_list')}),
+            (0, 0, {'view_mode': 'form', 'view_id': ref('view_hub_customer_form')})]"/>
+    </record>
+    <record id="action_hub_operator" model="ir.actions.client">
+        <field name="name">AI Operator</field>
+        <field name="path">hub-operator</field>
+        <field name="tag">multi_channel_base.hub_operator</field>
+    </record>
+    <menuitem id="menu_hub_customer" name="Customer 360" parent="menu_channel_ops"
+              action="action_hub_customer" groups="sales_team.group_sale_manager" sequence="5"/>
+    <menuitem id="menu_hub_operator" name="AI Operator" parent="menu_channel_ops"
+              action="action_hub_operator" groups="sales_team.group_sale_manager" sequence="6"/>
+</odoo>

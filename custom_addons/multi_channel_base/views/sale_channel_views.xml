@@ -35,11 +35,11 @@
                         <field name="scope_stock"/>
                         <field name="scope_order_read"/>
                         <field name="scope_order_write"/>
-                        <field name="scope_ai"/>
+                        <field name="scope_ai" groups="base.group_system"/>
                         <field name="rate_limit"/>
                         <field name="rate_window"/>
-                        <field name="agent_approve_over"/>
-                        <field name="auto_invoice"/>
+                        <field name="agent_approve_over" groups="base.group_system"/>
+                        <field name="auto_invoice" groups="base.group_system"/>
                         <field name="shop_prices_included"/>
                         <field name="airline_service_id" invisible="code != 'airline'"/>
                     </group>
