@@ -43,7 +43,7 @@
     }
 }
 
-.jadt-landing {
+.jadt-site, .jadt-landing {
     --jl-ink: #133b32;
     --jl-paper: #fcf9ef;
     --jl-accent: #b44120;
@@ -51,7 +51,12 @@
     --jl-line: #dcdcd0;
     background: var(--jl-paper);
     color: var(--jl-ink);
-    font: 400 1rem/1.65 "JADT Inter", Arial, sans-serif;
+    font-family: "JADT Inter", Arial, sans-serif;
+}
+
+.jadt-landing {
+    font-size: 1rem;
+    line-height: 1.65;
 
     h1, h2, h3, p, ul, dl, dd {
         margin: 0;

@@ -1,0 +1,173 @@
+.jadt-site > main {
+    --link-color: var(--jl-accent);
+    --link-hover-color: #942f15;
+    --link-color-rgb: 180, 65, 32;
+    --link-hover-color-rgb: 148, 47, 21;
+
+    h1, h2, h3, h4, h5, h6 {
+        font-family: inherit;
+    }
+
+    .btn-primary {
+        --btn-color: white;
+        --btn-bg: var(--jl-accent);
+        --btn-border-color: var(--jl-accent);
+        --btn-hover-color: white;
+        --btn-hover-bg: #942f15;
+        --btn-hover-border-color: #942f15;
+        --btn-active-bg: #822c16;
+        --btn-active-border-color: #822c16;
+        --btn-focus-shadow-rgb: 180, 65, 32;
+    }
+
+    .form-control:focus, .form-select:focus {
+        border-color: #296e57;
+        box-shadow: 0 0 0 3px #296e571a;
+    }
+}
+
+.jadt-site .jl-search, .jadt-site .o_website_info {
+    max-width: 60rem;
+    margin-inline: auto;
+    padding: clamp(2rem, 5vw, 4.5rem) 4%;
+
+    h1 {
+        color: var(--jl-ink);
+        font-size: clamp(2rem, 3.4vw, 3rem);
+        font-weight: 675;
+        letter-spacing: -0.05em;
+        margin-bottom: 1.5rem;
+    }
+
+    .o_searchbar_form {
+        margin-bottom: 2rem;
+    }
+
+    .oe_search_box {
+        padding: 0.85rem 1rem;
+        border-radius: 0.75rem;
+        --light-rgb: 255, 255, 255;
+    }
+
+    .oe_search_button {
+        padding-inline: 1.25rem;
+        border-radius: 0.75rem;
+        background: var(--jl-ink);
+        color: white;
+
+        &:hover {
+            background: #276151;
+        }
+    }
+}
+
+.jl-auth {
+    display: grid;
+    grid-template-columns: 1fr 1.14fr;
+    align-items: center;
+    gap: 6%;
+    width: 87%;
+    max-width: 72rem;
+    margin-inline: auto;
+    padding-block: clamp(2.4rem, 5vw, 5rem);
+
+    &::after {
+        content: "";
+        align-self: stretch;
+        min-height: clamp(27rem, 38vw, 33rem);
+        border-radius: 1.4rem;
+        background: url("/jadt_landing/static/src/img/packing-studio.webp") center / cover;
+    }
+
+    .jl-auth-panel {
+        width: 100%;
+        max-width: 25rem;
+        min-width: 0;
+        margin-inline: auto;
+    }
+
+    h1 {
+        font-size: clamp(2.2rem, 3.4vw, 3rem);
+        font-weight: 675;
+        letter-spacing: -0.05em;
+        color: var(--jl-ink);
+        margin-bottom: 1.75rem;
+    }
+
+    .oe_login_form, .oe_signup_form, .oe_reset_password_form {
+        max-width: none;
+        margin: 0;
+    }
+
+    .form-label, .col-form-label {
+        font-weight: 570;
+        font-size: 0.94rem;
+    }
+
+    .form-control, .o_show_password {
+        background: white;
+        border-color: #bdc9c0;
+        border-radius: 0.65rem;
+        padding: 0.75rem 0.9rem;
+    }
+
+    .o_show_password {
+        color: var(--jl-body);
+    }
+
+    .btn-primary, .o_login_auth .list-group-item {
+        border-radius: 2rem;
+        padding: 0.8rem 1rem;
+        font-weight: 590;
+    }
+
+    .btn-link, a:not(.list-group-item) {
+        color: var(--jl-accent);
+        font-weight: 550;
+        padding-inline: 0;
+
+        &:hover {
+            text-decoration: underline;
+        }
+    }
+
+    .jl-auth-divider {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        margin: 1.1rem 0;
+        color: var(--jl-body);
+        font-size: 0.88rem;
+
+        &::before, &::after {
+            content: "";
+            height: 1px;
+            flex: 1;
+            background: var(--jl-line);
+        }
+    }
+
+    .o_login_auth .list-group {
+        gap: 0.75rem;
+        overflow: visible;
+    }
+
+    .o_login_auth .list-group-item {
+        color: var(--jl-ink);
+        background: transparent;
+        border: 1px solid #a7b6a9;
+        min-height: 3rem;
+
+        &:hover {
+            background: #eaf0e8;
+        }
+    }
+
+    @media (max-width: 820px) {
+        grid-template-columns: 1fr;
+
+        &::after {
+            display: none;
+        }
+    }
+}

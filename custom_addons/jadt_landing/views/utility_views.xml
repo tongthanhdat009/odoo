@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="utility_actions" name="JADT · Điều hướng">
+        <div class="jl-cta">
+            <a class="jl-button" href="/">Về trang chủ</a>
+            <a class="jl-more" href="/contactus">Liên hệ JADT</a>
+        </div>
+    </template>
+
+    <template id="search_input" inherit_id="website.website_search_box_input" website_id="website.default_website">
+        <xpath expr="//t[@t-set='search_placeholder']" position="replace" mode="inner">Nhập từ khóa tìm kiếm</xpath>
+        <xpath expr="//button[@type='submit']" position="attributes">
+            <attribute name="title">Tìm kiếm</attribute>
+            <attribute name="aria-label">Tìm kiếm</attribute>
+        </xpath>
+        <xpath expr="//span[hasclass('oe_search_found')]/small" position="replace" mode="inner">
+            <t t-out="search_count or 0"/> kết quả
+        </xpath>
+    </template>
+
+    <template id="search" inherit_id="website.list_hybrid" website_id="website.default_website">
+        <xpath expr="//t[@t-call='website.layout']" position="attributes">
+            <attribute name="title.f">Tìm kiếm | JADT</attribute>
+        </xpath>
+        <xpath expr="//div[@id='wrap']" position="attributes">
+            <attribute name="class">jl-search</attribute>
+            <attribute name="lang">vi</attribute>
+        </xpath>
+        <xpath expr="//t[@t-call='website.website_search_box_input']" position="before">
+            <h1>Tìm kiếm</h1>
+        </xpath>
+        <xpath expr="//h1[hasclass('mt24')]" position="replace"/>
+        <xpath expr="//t[@t-if='not results']" position="replace" mode="inner">
+            <p t-if="search">Không tìm thấy kết quả cho “<t t-out="search"/>”. Hãy thử từ khóa khác.</p>
+        </xpath>
+        <xpath expr="//t[@t-elif='fuzzy_search']/div" position="replace" mode="inner">
+            Không tìm thấy “<t t-out="search"/>”. Dưới đây là kết quả cho “<t t-out="fuzzy_search"/>”.
+        </xpath>
+    </template>
+
+    <template id="pages" inherit_id="website.list_website_public_pages" website_id="website.default_website">
+        <xpath expr="//t[@t-call='website.layout']" position="attributes">
+            <attribute name="title.f">Danh sách trang | JADT</attribute>
+        </xpath>
+        <xpath expr="//div[@id='wrap']" position="attributes">
+            <attribute name="class">jl-search</attribute>
+            <attribute name="lang">vi</attribute>
+        </xpath>
+        <xpath expr="//t[@t-call='website.website_search_box_input']" position="before">
+            <h1>Danh sách trang</h1>
+        </xpath>
+        <xpath expr="//t[@t-call='website.website_search_box_input']" position="attributes">
+            <attribute name="_form_classes.f"/>
+        </xpath>
+        <xpath expr="//h1[hasclass('mt16')]" position="replace"/>
+        <xpath expr="//t[@t-if='not pages']" position="replace" mode="inner">
+            <p t-if="search">Không tìm thấy trang nào cho “<t t-out="search"/>”.</p>
+            <p t-else="">Chưa có trang nào được đăng.</p>
+        </xpath>
+        <xpath expr="//div[@t-elif='original_search']" position="replace" mode="inner">
+            Không tìm thấy “<t t-out="original_search"/>”. Dưới đây là kết quả cho “<t t-out="search"/>”.
+        </xpath>
+    </template>
+
+    <template id="website_error" inherit_id="http_routing.http_error" website_id="website.default_website">
+        <xpath expr="//div[@id='wrap']/div[hasclass('oe_structure')]" position="replace">
+            <div class="oe_structure jadt-landing">
+                <section class="jl-container jl-section">
+                    <t t-if="request.httprequest.path == '/terms'">
+                        <h1>Điều khoản chưa được công bố</h1>
+                        <p class="jl-lead">Bạn có thể liên hệ JADT để hỏi về điều khoản áp dụng cho đơn hàng.</p>
+                    </t>
+                    <t t-else="">
+                        <h1 t-out="status_code"/>
+                        <p class="jl-lead" t-out="status_message"/>
+                    </t>
+                    <t t-call="jadt_landing.utility_actions"/>
+                </section>
+            </div>
+        </xpath>
+    </template>
+
+    <record id="contact_thanks" model="ir.ui.view">
+        <field name="name">JADT · Cảm ơn</field>
+        <field name="key">jadt_landing.contact_thanks</field>
+        <field name="type">qweb</field>
+        <field name="website_id" ref="website.default_website"/>
+        <field name="inherit_id" model="website.page" eval="obj(ref('website.contactus_thanks')).view_id.id"/>
+        <field name="arch" type="xml">
+            <xpath expr="//t[@t-call='website.layout']" position="attributes">
+                <attribute name="title.f">Cảm ơn bạn | JADT</attribute>
+            </xpath>
+            <xpath expr="//div[@id='wrap']" position="attributes">
+                <attribute name="class" add="jadt-landing" separator=" "/>
+                <attribute name="lang">vi</attribute>
+            </xpath>
+            <xpath expr="//div[@id='wrap']/section[@data-snippet='s_text_block']" position="replace">
+                <section class="jl-container jl-section" data-snippet="s_text_block">
+                    <p class="jl-label">Liên hệ JADT</p>
+                    <h1>Cảm ơn bạn đã <em>liên hệ!</em></h1>
+                    <p class="jl-lead">Nếu bạn đã nhận được mã yêu cầu, hãy lưu mã để tiện trao đổi với JADT.</p>
+                    <t t-call="jadt_landing.utility_actions"/>
+                </section>
+            </xpath>
+        </field>
+    </record>
+
+    <template id="page_not_found" name="JADT · Trang 404" inherit_id="http_routing.404" website_id="website.default_website">
+        <xpath expr="//t[@t-call='web.frontend_layout']" position="attributes">
+            <attribute name="title.f">Không tìm thấy trang | JADT</attribute>
+        </xpath>
+        <xpath expr="//div[@id='wrap']" position="attributes">
+            <attribute name="class" add="jadt-landing" separator=" "/>
+            <attribute name="lang">vi</attribute>
+        </xpath>
+        <xpath expr="//div[@id='wrap']/div/section[@data-snippet='s_image_text']" position="replace">
+            <section class="jl-container jl-section" data-snippet="s_text_block">
+                <p class="jl-label">Lỗi 404</p>
+                <h1>Không tìm thấy trang</h1>
+                <p class="jl-lead">Hãy kiểm tra lại đường dẫn hoặc cho JADT biết bạn đang tìm gì.</p>
+                <t t-call="jadt_landing.utility_actions"/>
+            </section>
+        </xpath>
+    </template>
+</odoo>

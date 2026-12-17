@@ -57,10 +57,19 @@ class TestRequestPortal(HttpCase):
             with self.subTest(path=path):
                 page = self._page(path)
                 self.assertFalse(page.xpath('//form[contains(@class, "oe_login_form")]'))
-                self.assertTrue(page.xpath('//header//img[contains(@src, "/logo")]'))
-                if path != '/my/account':  # Odoo hides the footer on the address form.
-                    self.assertTrue(page.xpath('//footer//img[contains(@src, "/logo")]'))
+                self.assertTrue(page.xpath('//header//a[starts-with(@href, "/web/session/logout")]'))
                 self.assertTrue(page.xpath('//link[@rel="shortcut icon" and contains(@href, "/favicon")]'))
+                for tag in ('header', 'footer'):
+                    sections = page.xpath(f'//{tag}')
+                    if tag == 'footer' and path == '/my/account':
+                        # The address form explicitly requests no_footer.
+                        self.assertFalse(sections)
+                        continue
+                    self.assertEqual(len(sections), 1, tag)
+                    section = sections[0]
+                    self.assertIn(f'jl-{tag}', section.classes)
+                    self.assertTrue(section.xpath('.//a[@href="/"]//img[contains(@src, "jadt-mark")]'))
+                    self.assertTrue(section.xpath('.//a[@href="/#tinh-nang"]'))
 
     def test_owner_only_even_with_same_email_or_parent(self):
         anonymous = self.url_open(self.url, allow_redirects=False)

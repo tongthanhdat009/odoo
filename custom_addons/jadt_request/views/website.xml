@@ -64,9 +64,8 @@
         </xpath>
     </template>
     <template id="receipt" name="Đã tiếp nhận yêu cầu">
-        <t t-call="website.layout" no_header="True" no_footer="True" title.f="Đã tiếp nhận yêu cầu | JADT">
+        <t t-call="website.layout" title.f="Đã tiếp nhận yêu cầu | JADT">
             <div id="wrap" class="jadt-landing" lang="vi">
-                <t t-call="jadt_landing.header"/>
                 <section class="jl-container jl-section">
                     <p class="jl-label">Đã nhận yêu cầu</p>
                     <h1>Cảm ơn bạn!</h1>
@@ -75,7 +74,6 @@
                     <a t-else="" href="/" class="jl-button">Về trang chủ</a>
                     <a href="/contactus" class="jl-more ms-3">Gửi yêu cầu khác</a>
                 </section>
-                <t t-call="jadt_landing.footer"/>
             </div>
         </t>
     </template>

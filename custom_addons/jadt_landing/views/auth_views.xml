@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="auth_layout" inherit_id="website.login_layout" website_id="website.default_website">
+        <xpath expr="//t[@t-call='website.layout']" position="before">
+            <t t-if="auth_heading" t-set="title" t-value="auth_heading + ' | JADT'"/>
+        </xpath>
+        <xpath expr="//div[hasclass('oe_website_login_container')]" position="replace">
+            <div id="wrap" class="jl-auth" t-att-lang="'vi' if auth_heading else None">
+                <div class="jl-auth-panel">
+                    <h1 t-if="auth_heading" t-out="auth_heading"/>
+                    <t>$0</t>
+                </div>
+            </div>
+        </xpath>
+    </template>
+
+    <template id="login" inherit_id="auth_signup.login" website_id="website.default_website">
+        <xpath expr="//t[@t-call='web.login_layout']" position="attributes">
+            <attribute name="auth_heading.f">Đăng nhập</attribute>
+        </xpath>
+        <xpath expr="//label[@for='login']" position="replace" mode="inner">Email hoặc tên đăng nhập</xpath>
+        <xpath expr="//input[@id='login']" position="attributes">
+            <attribute name="placeholder">Nhập email hoặc tên đăng nhập</attribute>
+        </xpath>
+        <xpath expr="//label[@for='password']" position="replace" mode="inner">Mật khẩu</xpath>
+        <xpath expr="//input[@id='password']" position="attributes">
+            <attribute name="placeholder">Nhập mật khẩu</attribute>
+        </xpath>
+        <xpath expr="//button[hasclass('o_show_password')]" position="attributes">
+            <attribute name="aria-label">Hiện hoặc ẩn mật khẩu</attribute>
+        </xpath>
+        <xpath expr="//a[@t-if='reset_password_enabled']" position="replace" mode="inner">Quên mật khẩu?</xpath>
+        <xpath expr="//button[@type='submit' and not(@name)]" position="replace" mode="inner">Đăng nhập</xpath>
+        <xpath expr="//button[@value='/web/become']" position="replace" mode="inner">Đăng nhập với quyền quản trị cao nhất</xpath>
+        <xpath expr="//a[@t-if='signup_enabled']" position="replace" mode="inner">Tạo tài khoản</xpath>
+    </template>
+
+    <template id="login_options" inherit_id="web.login_oauth" website_id="website.default_website">
+        <xpath expr="//div[hasclass('o_login_auth')]/em" position="replace">
+            <span class="jl-auth-divider" lang="vi">hoặc</span>
+        </xpath>
+        <xpath expr="//span[@t-out]" position="attributes">
+            <attribute name="t-out">'Đăng nhập bằng passkey' if p.get('list_item_class') == 'passkey_login_link' else p['body']</attribute>
+        </xpath>
+    </template>
+
+    <template id="signup" inherit_id="auth_signup.signup" website_id="website.default_website">
+        <xpath expr="//t[@t-call='web.login_layout']" position="attributes">
+            <attribute name="auth_heading.f">Tạo tài khoản</attribute>
+        </xpath>
+        <xpath expr="//label[@for='name']" position="replace" mode="inner">Họ và tên</xpath>
+        <xpath expr="//input[@id='name']" position="attributes">
+            <attribute name="placeholder">Nhập họ và tên</attribute>
+        </xpath>
+        <xpath expr="//button[@type='submit']" position="replace" mode="inner">Tạo tài khoản</xpath>
+        <xpath expr="//a[@t-attf-href]" position="replace" mode="inner">Đã có tài khoản? Đăng nhập</xpath>
+    </template>
+
+    <template id="password_fields" inherit_id="auth_signup.fields" website_id="website.default_website">
+        <xpath expr="//label[@for='password']" position="replace" mode="inner">Mật khẩu</xpath>
+        <xpath expr="//label[@for='confirm_password']" position="replace" mode="inner">Nhập lại mật khẩu</xpath>
+        <xpath expr="//button[hasclass('o_show_password')]" position="attributes">
+            <attribute name="aria-label">Hiện hoặc ẩn mật khẩu</attribute>
+        </xpath>
+    </template>
+
+    <template id="reset_password" inherit_id="auth_signup.reset_password" website_id="website.default_website">
+        <xpath expr="//t[@t-call='web.login_layout']" position="attributes">
+            <attribute name="auth_heading.f">Đặt lại mật khẩu</attribute>
+        </xpath>
+        <xpath expr="//input[@id='login']" position="attributes">
+            <attribute name="placeholder">Nhập email đăng ký tài khoản</attribute>
+        </xpath>
+        <xpath expr="//button[@type='submit']" position="replace" mode="inner">
+            <t t-if="token">Đặt lại mật khẩu</t>
+            <t t-else="">Gửi liên kết đặt lại mật khẩu</t>
+        </xpath>
+        <xpath expr="//a[@t-if='not token']" position="replace" mode="inner">Quay lại đăng nhập</xpath>
+        <xpath expr="//a[@t-if='invalid_token']" position="replace" mode="inner">Quay lại đăng nhập</xpath>
+        <xpath expr="//div[@t-if='message']/a" position="replace" mode="inner">Quay lại đăng nhập</xpath>
+    </template>
+</odoo>

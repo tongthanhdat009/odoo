@@ -15,10 +15,13 @@
     'depends': ['website'],
     'data': [
         'views/landing_views.xml',
+        'views/auth_views.xml',
+        'views/utility_views.xml',
     ],
     'assets': {
         'web.assets_frontend': [
             'jadt_landing/static/src/scss/landing.scss',
+            'jadt_landing/static/src/scss/website.scss',
             'jadt_landing/static/src/js/hero_video.js',
         ],
     },

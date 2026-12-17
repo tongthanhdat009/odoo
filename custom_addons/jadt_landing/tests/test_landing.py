@@ -16,16 +16,57 @@ class TestLandingMeta(TransactionCase):
 
 @tagged('post_install', '-at_install')
 class TestLandingHomepage(HttpCase):
+    def _assert_jadt_layout(self, page):
+        for tag in ('header', 'footer'):
+            sections = page.xpath(f'//{tag}')
+            self.assertEqual(len(sections), 1, tag)
+            section = sections[0]
+            self.assertIn(f'jl-{tag}', section.classes)
+            self.assertTrue(section.xpath('.//a[@href="/"]//img[contains(@src, "jadt-mark")]'))
+            self.assertTrue(section.xpath('.//a[@href="/#tinh-nang"]'))
+        self.assertTrue(page.xpath('//link[@rel="shortcut icon" and contains(@href, "/favicon")]'))
+        self.assertTrue(page.xpath('//footer//a[@href="/website/search"]'))
+
     def test_website_brand_assets(self):
         site = self.env.ref('website.default_website')
         self.assertNotEqual(site.logo, site._default_logo())
         self.assertNotEqual(site.favicon, site._default_favicon())
         self.assertEqual(self.url_open('/favicon.ico').content, base64.b64decode(site.favicon))
-        page = html.fromstring(self.url_open('/web/login').content)
-        for selector in ('//header//img', '//footer//img'):
-            src = page.xpath(f'{selector}[contains(@src, "/logo")]/@src')
-            self.assertTrue(src)
-            self.assertEqual(self.url_open(src[0]).content, base64.b64decode(site.logo))
+        self.assertEqual(self.url_open(site.image_url(site, 'logo')).content, base64.b64decode(site.logo))
+
+    def test_auth_pages_keep_forms_and_navigation(self):
+        self.env.ref('website.default_website').auth_signup_uninvited = 'b2c'
+        self.env['ir.config_parameter'].set_param('auth_signup.reset_password', 'True')
+        for path, heading in (
+            ('/web/login', 'Đăng nhập'),
+            ('/web/signup', 'Tạo tài khoản'),
+            ('/web/reset_password', 'Đặt lại mật khẩu'),
+        ):
+            with self.subTest(path=path):
+                response = self.url_open(f'{path}?redirect=/my')
+                self.assertEqual(response.status_code, 200)
+                page = html.fromstring(response.content.decode())
+                self._assert_jadt_layout(page)
+                self.assertEqual(page.xpath('//main//h1/text()'), [heading])
+                forms = page.xpath('//form[@method="post" and .//input[@name="login"]]')
+                self.assertEqual(len(forms), 1)
+                form = forms[0]
+                self.assertTrue(form.xpath('.//input[@name="csrf_token" and @value]'))
+                self.assertEqual(form.xpath('.//input[@name="redirect"]/@value'), ['/my'])
+                if path == '/web/login':
+                    self.assertEqual(form.get('action'), '/web/login')
+                    self.assertTrue(form.xpath('.//input[@type="password" and @name="password"]'))
+
+    def test_website_navigation_on_public_pages(self):
+        for path, status in (
+            ('/website/search?search=JADT', 200), ('/pages', 200), ('/website/info', 200),
+            ('/contactus-thank-you', 200), ('/jadt-missing-page', 404),
+        ):
+            with self.subTest(path=path):
+                response = self.url_open(path)
+                self.assertEqual(response.status_code, status)
+                self._assert_jadt_layout(html.fromstring(response.content))
+                self.assertNotIn(b'Fake Buena Vista Avenue', response.content)
 
     def test_backend_brand_assets(self):
         self.authenticate('admin', 'admin')
@@ -43,8 +84,7 @@ class TestLandingHomepage(HttpCase):
         self.assertEqual(resp.status_code, 200, resp.content[:500])
         page = html.fromstring(resp.content.decode('utf-8'))
         self.assertIn('JADT', page.findtext('.//title'))
-        self.assertEqual(len(page.xpath('//header')), 1)
-        self.assertEqual(len(page.xpath('//footer')), 1)
+        self._assert_jadt_layout(page)
         self.assertIn('Bán nhiều nơi', page.findtext('.//h1'))
         self.assertTrue(page.xpath('//section//a[starts-with(@href, "/contactus?subject=")]'))
         self.assertTrue(page.xpath('//section//a[@href="/contactus"]'))
@@ -55,6 +95,7 @@ class TestLandingHomepage(HttpCase):
         self.assertEqual(resp.status_code, 200, resp.content[:500])
         page = html.fromstring(resp.content.decode('utf-8'))
         self.assertIn('JADT', page.findtext('.//title'))
+        self._assert_jadt_layout(page)
         self.assertTrue(page.xpath('//form[@action="/website/form/"]//input[@name="subject"]'))
         self.assertTrue(page.xpath('//form//textarea[@name="description"]'))
         self.assertIn('Demo JADT', page.xpath('//*[@data-for="contactus_form"]/@data-values')[0])

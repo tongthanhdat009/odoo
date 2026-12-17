@@ -26,14 +26,33 @@
         </xpath>
     </template>
 
-    <template id="website_brand" inherit_id="website.layout" name="JADT website branding">
-        <xpath expr="//link[@rel='apple-touch-icon']" position="attributes">
-            <attribute name="t-att-href">'/jadt_landing/static/src/img/jadt-icon-192.png' if website == request.env.ref('website.default_website') else x_icon</attribute>
+    <template id="website_brand" inherit_id="website.layout" name="JADT website branding" priority="90">
+        <xpath expr="//html" position="before">
+            <t t-set="jadt_site" t-value="website == request.env.ref('website.default_website')"/>
         </xpath>
-        <xpath expr="//span[hasclass('o_footer_copyright_name')]" position="before">
-            <a t-if="website == request.env.ref('website.default_website')" href="/" class="me-3">
-                <img t-att-src="website.image_url(website, 'logo')" t-att-alt="website.name" height="34"/>
-            </a>
+        <xpath expr="//link[@rel='apple-touch-icon']" position="attributes">
+            <attribute name="t-att-href">'/jadt_landing/static/src/img/jadt-icon-192.png' if jadt_site else x_icon</attribute>
+        </xpath>
+        <xpath expr="//div[@id='wrapwrap']" position="attributes">
+            <attribute name="t-attf-class" add="#{'jadt-site' if jadt_site else ''}" separator=" "/>
+        </xpath>
+        <xpath expr="//div[@id='wrapwrap']/header[@id='top']" position="before">
+            <div t-if="jadt_site and not no_header and ('header_visible' not in main_object or main_object.sudo().header_visible)"
+                 class="jadt-landing d-print-none" lang="vi">
+                <t t-call="jadt_landing.header"/>
+            </div>
+        </xpath>
+        <xpath expr="//div[@id='wrapwrap']/header[@id='top']" position="attributes">
+            <attribute name="t-if" add="not jadt_site" separator=" and "/>
+        </xpath>
+        <xpath expr="//div[@id='wrapwrap']/footer[@id='bottom']" position="before">
+            <div t-if="jadt_site and not no_footer and ('footer_visible' not in main_object or main_object.sudo().footer_visible)"
+                 class="jadt-landing d-print-none" lang="vi">
+                <t t-call="jadt_landing.footer"/>
+            </div>
+        </xpath>
+        <xpath expr="//div[@id='wrapwrap']/footer[@id='bottom']" position="attributes">
+            <attribute name="t-if" add="not jadt_site" separator=" and "/>
         </xpath>
     </template>
 
@@ -106,12 +125,13 @@
                         <a href="/#gop-y">Góc nhìn khách hàng</a>
                         <a href="/#hoi-dap">Câu hỏi thường gặp</a>
                         <t t-foreach="website.menu_id.child_id" t-as="menu">
-                            <a t-if="menu.is_visible and menu.url and menu.url not in ('/', '/contactus', '#') and not menu.child_id"
-                               t-att-href="menu._clean_url()" t-out="menu.name"/>
+                            <a t-if="menu.is_visible and menu.url and menu.url not in ('/', '/contactus', '/website/search', '#') and not menu.child_id"
+                               t-att-href="menu._clean_url()" t-out="'Khóa học' if menu.url == '/slides' and menu.name == 'Courses' else menu.name"/>
                         </t>
                     </nav>
                     <nav aria-label="Hỗ trợ">
                         <h3>Hỗ trợ</h3>
+                        <a href="/website/search">Tìm kiếm</a>
                         <a href="/contactus">Liên hệ JADT</a>
                         <a href="/contactus?subject=G%C3%B3p%20%C3%BD%20v%E1%BB%81%20JADT">Gửi góp ý</a>
                         <a href="/web/login" t-if="user_id._is_public()">Đăng nhập Odoo</a>
@@ -120,7 +140,8 @@
                 </div>
                 <div class="jl-colophon">
                     <span>© <t t-out="datetime.date.today().year"/> JADT</span>
-                    <a href="#tong-quan">Về đầu trang <i class="fa fa-long-arrow-up" aria-hidden="true"/></a>
+                    <t t-call="portal.language_selector" _div_classes.f="dropup" _btn_class.f="btn btn-sm text-light"/>
+                    <a href="#wrapwrap">Về đầu trang <i class="fa fa-long-arrow-up" aria-hidden="true"/></a>
                 </div>
             </div>
         </footer>
@@ -128,14 +149,11 @@
 
     <template id="landing_homepage" inherit_id="website.homepage" name="JADT Landing Homepage">
         <xpath expr="//t[@t-call='website.layout']" position="attributes">
-            <attribute name="no_header">True</attribute>
-            <attribute name="no_footer">True</attribute>
             <!-- The website-specific copy of the homepage can have empty metadata. -->
             <attribute name="seo_object">main_object if main_object and main_object.sudo().website_meta_title else request.env.ref('website.homepage_page')</attribute>
         </xpath>
         <xpath expr="//div[@id='wrap']" position="replace">
             <div id="wrap" class="jadt-landing" lang="vi">
-                <t t-call="jadt_landing.header"/>
                 <section class="jl-hero jl-studio" aria-labelledby="jl-hero-title">
                     <video width="1120" height="720" muted="muted" loop="loop" playsinline="playsinline"
                            preload="none" poster="/jadt_landing/static/src/video/jadt-hero.webp?v=5a04404f"
@@ -352,14 +370,11 @@
                         <a class="jl-button" href="/contactus">Trao đổi với JADT <span class="jl-arrow jl-diagonal" aria-hidden="true"/></a>
                     </div>
                 </section>
-                <t t-call="jadt_landing.footer"/>
             </div>
         </xpath>
     </template>
     <template id="landing_contact" inherit_id="website.contactus" name="JADT Contact">
         <xpath expr="//t[@t-call='website.layout']" position="attributes">
-            <attribute name="no_header">True</attribute>
-            <attribute name="no_footer">True</attribute>
             <attribute name="title.f">Liên hệ JADT</attribute>
         </xpath>
         <xpath expr="//div[@id='wrap']" position="attributes">
@@ -367,7 +382,6 @@
             <attribute name="lang">vi</attribute>
         </xpath>
         <xpath expr="//div[@id='wrap']/section[hasclass('s_title')]" position="replace">
-            <t t-call="jadt_landing.header"/>
             <section class="jl-container jl-section jl-split jl-contact-page">
                 <div t-if="request.params.get('subject') == 'Góp ý về JADT'">
                     <p class="jl-label">Góp ý cho JADT</p>
@@ -380,7 +394,6 @@
                     <p class="jl-lead">Bạn đang bán trên kênh nào? Hãy kể cho chúng tôi bước nào đang tốn thời gian nhất để đội ngũ JADT chuẩn bị buổi trao đổi.</p>
                 </div>
             </section>
-            <t t-call="jadt_landing.footer"/>
         </xpath>
         <xpath expr="//section[hasclass('jl-contact-page')]" position="inside">
             <xpath expr="//section[hasclass('s_website_form')]" position="move"/>
