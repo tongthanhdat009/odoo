@@ -1,5 +1,7 @@
 # Part of Odoo. See LICENSE file for full copyright and licensing details.
 
+import base64
+
 from lxml import html
 
 from odoo.tests.common import HttpCase, TransactionCase, tagged
@@ -14,6 +16,28 @@ class TestLandingMeta(TransactionCase):
 
 @tagged('post_install', '-at_install')
 class TestLandingHomepage(HttpCase):
+    def test_website_brand_assets(self):
+        site = self.env.ref('website.default_website')
+        self.assertNotEqual(site.logo, site._default_logo())
+        self.assertNotEqual(site.favicon, site._default_favicon())
+        self.assertEqual(self.url_open('/favicon.ico').content, base64.b64decode(site.favicon))
+        page = html.fromstring(self.url_open('/web/login').content)
+        for selector in ('//header//img', '//footer//img'):
+            src = page.xpath(f'{selector}[contains(@src, "/logo")]/@src')
+            self.assertTrue(src)
+            self.assertEqual(self.url_open(src[0]).content, base64.b64decode(site.logo))
+
+    def test_backend_brand_assets(self):
+        self.authenticate('admin', 'admin')
+        page = html.fromstring(self.url_open('/odoo').content)
+        self.assertEqual(page.xpath('//link[@rel="shortcut icon"]/@href'), ['/favicon.ico'])
+        icons = self.url_open('/web/manifest.webmanifest').json()['icons']
+        self.assertEqual({icon['sizes'] for icon in icons}, {'192x192', '512x512'})
+        self.assertIn(page.xpath('//link[@rel="apple-touch-icon"]/@href')[0], [icon['src'] for icon in icons])
+        for icon in icons:
+            self.assertTrue(icon['src'].startswith('/jadt_landing/'))
+            self.assertEqual(self.url_open(icon['src']).status_code, 200)
+
     def test_homepage_renders_landing(self):
         resp = self.url_open('/')
         self.assertEqual(resp.status_code, 200, resp.content[:500])

@@ -48,6 +48,20 @@ class TestRequestPortal(HttpCase):
         form = self._page(self.url).xpath('//form[starts-with(@action, "/my/requests/")]')[0]
         return form.xpath('./input[@name="csrf_token"]/@value')[0]
 
+    def test_portal_branding(self):
+        self._login()
+        for path in (
+            '/my', '/my/home', '/my/account', '/my/security', '/my/addresses',
+            '/my/quotes', '/my/orders', '/my/invoices', '/my/requests', self.url,
+        ):
+            with self.subTest(path=path):
+                page = self._page(path)
+                self.assertFalse(page.xpath('//form[contains(@class, "oe_login_form")]'))
+                self.assertTrue(page.xpath('//header//img[contains(@src, "/logo")]'))
+                if path != '/my/account':  # Odoo hides the footer on the address form.
+                    self.assertTrue(page.xpath('//footer//img[contains(@src, "/logo")]'))
+                self.assertTrue(page.xpath('//link[@rel="shortcut icon" and contains(@href, "/favicon")]'))
+
     def test_owner_only_even_with_same_email_or_parent(self):
         anonymous = self.url_open(self.url, allow_redirects=False)
         self.assertIn(anonymous.status_code, (302, 303))

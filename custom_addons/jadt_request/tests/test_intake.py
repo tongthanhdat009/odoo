@@ -36,6 +36,7 @@ class TestIntake(HttpCase):
     def test_public_flow(self):
         site = self.env.ref('website.default_website')
         site.company_id.email = 'jadt@example.org'
+        site.crm_default_user_id = False
         scenarios = [
             ('', 'contact', 'other'), ('Demo JADT', 'demo', 'demo'), ('Góp ý về JADT', 'feedback', 'feedback'),
             ('Tư vấn chống trùng đơn', 'consult', 'orders'), ('Tư vấn đồng bộ tồn kho', 'consult', 'stock'),
@@ -58,7 +59,12 @@ class TestIntake(HttpCase):
                 self.assertEqual((ticket.company_id, ticket.state), (site.company_id, 'new'))
                 self.assertFalse(ticket.user_id or ticket.partner_id)
                 self.assertEqual(len(ticket.notification_ids.filtered(lambda m: m.jadt_notice == 'ack')), 1)
-                self.assertIn(reference, self.url_open(url).text)
+                receipt = self.url_open(url)
+                self.assertIn(reference, receipt.text)
+                page = html.fromstring(receipt.content)
+                self.assertTrue(page.xpath('//header//img[contains(@src, "jadt-mark")]'))
+                self.assertTrue(page.xpath('//footer//img[contains(@src, "jadt-mark")]'))
+                self.assertTrue(page.xpath('//link[@rel="shortcut icon" and contains(@href, "/favicon")]'))
         self.assertEqual(len(references), len(scenarios))
 
     def test_invalid_then_authenticated(self):

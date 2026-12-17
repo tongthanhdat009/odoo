@@ -1,0 +1,46 @@
+<svg width="280" height="70" viewBox="0 0 280 70" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="topWing" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+
+    <linearGradient id="bottomWing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E40AF"/>
+      <stop offset="100%" stop-color="#172554"/>
+    </linearGradient>
+
+    <linearGradient id="textGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1E3A8A"/>
+      <stop offset="100%" stop-color="#1D4ED8"/>
+    </linearGradient>
+
+    <linearGradient id="trailGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0"/>
+      <stop offset="60%" stop-color="#38BDF8" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="2" dy="4" stdDeviation="4" flood-color="#1D4ED8" flood-opacity="0.25"/>
+    </filter>
+  </defs>
+
+  <path d="M 0 65 Q 120 70, 240 25" fill="none" stroke="url(#trailGrad)" stroke-width="4" stroke-dasharray="8 6" stroke-linecap="round"/>
+
+  <g transform="translate(10, 5)" filter="url(#glow)">
+    <path d="M 45 10 L 5 30 L 20 32 Z" fill="url(#topWing)"/>
+    <path d="M 45 10 L 20 32 L 25 50 Z" fill="url(#bottomWing)"/>
+  </g>
+
+  <text x="65" y="47" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="36" font-weight="900" font-style="italic" fill="url(#textGrad)" letter-spacing="1">
+    Jad<tspan fill="#0EA5E9">T</tspan>
+  </text>
+
+  <path d="M 165 20 L 155 52" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" opacity="0.6"/>
+
+  <text x="175" y="40" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="800" font-style="italic" fill="#475569" letter-spacing="3">
+    AIRLINE
+  </text>
+
+  <rect x="176" y="47" width="24" height="4" rx="2" fill="#0EA5E9" />
+</svg>

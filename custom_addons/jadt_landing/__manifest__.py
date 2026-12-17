@@ -19,6 +19,7 @@
     'assets': {
         'web.assets_frontend': [
             'jadt_landing/static/src/scss/landing.scss',
+            'jadt_landing/static/src/js/hero_video.js',
         ],
     },
     'installable': True,
