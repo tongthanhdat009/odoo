@@ -20,6 +20,12 @@ def snapshot(**values):
     }
 
 
+def create_admin_channel(env, code, name):
+    company = env['res.company'].create({'name': name + ' Company', 'currency_id': env.ref('base.VND').id})
+    env.ref('base.user_admin').company_ids = [Command.link(company.id)]
+    return env['sale.channel'].create({'name': name, 'code': code, 'company_id': company.id})
+
+
 class TestShopReport(TransactionCase):
     @classmethod
     def setUpClass(cls):
@@ -157,11 +163,18 @@ class TestShopReport(TransactionCase):
 
     def test_revenue_exports_follow_scope_and_escape_sheet_formulas(self):
         self.sync(snapshot(payment_method='=1+1'))
-        orders = self.orders.with_context(allowed_company_ids=[self.company.id])
+        outside = create_admin_channel(self.env, 'outside_export', 'Outside Export')
+        self.orders._import_page(outside, {'items': [snapshot(payment_method='outside-only')], 'has_more': False})
+        admin = self.env.ref('base.user_admin')
+        admin.company_ids = [Command.link(self.company.id)]
+        orders = self.orders.with_user(admin).with_context(allowed_company_ids=self.company.ids)
         with ZipFile(BytesIO(b64decode(orders.export_xlsx()))) as workbook:
-            self.assertIn(b'Shop QA', workbook.read('xl/sharedStrings.xml'))
+            strings = workbook.read('xl/sharedStrings.xml')
+            self.assertIn(b'Shop QA', strings)
+            self.assertNotIn(b'Outside Export', strings)
+            self.assertNotIn(b'outside-only', strings)
             self.assertIn(b'1100000', workbook.read('xl/worksheets/sheet1.xml'))
-            self.assertIn(b'=1+1', workbook.read('xl/sharedStrings.xml'))
+            self.assertIn(b'=1+1', strings)
             for name in workbook.namelist():
                 if name.startswith('xl/worksheets/'):
                     self.assertNotIn(b'<f>', workbook.read(name))
@@ -169,6 +182,8 @@ class TestShopReport(TransactionCase):
             'multi_channel_base.shop_revenue_pdf', [], data={'days': 0},
         )
         self.assertIn(b'Shop QA', html)
+        self.assertNotIn(b'Outside Export', html)
+        self.assertNotIn(b'outside-only', html)
         self.assertIn(b'1.100.000', html)
         with self.assertRaises(ValidationError):
             orders.export_xlsx(-1)
@@ -203,24 +218,72 @@ class TestShopReport(TransactionCase):
 
 @tagged('post_install', '-at_install')
 class TestRevenueBrowser(HttpCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.first = create_admin_channel(cls.env, 'revenue_test', 'QA Revenue')
+        cls.first.scope_stock = False
+        cls.second = create_admin_channel(cls.env, 'revenue_refund', 'QA Refund')
+        outside = create_admin_channel(cls.env, 'revenue_outside', 'Outside Revenue')
+        for channel, item in (
+            (cls.first, snapshot()),
+            (cls.second, snapshot(external_id='PNR-2', status='partial_refund', refunded=250000)),
+            (outside, snapshot(external_id='PNR-OUT')),
+        ):
+            cls.env['channel.shop.order']._import_page(channel, {'items': [item], 'has_more': False})
+
     def test_revenue_dashboard(self):
-        company = self.env['res.company'].create({'name': 'Shop Browser', 'currency_id': self.env.ref('base.VND').id})
-        self.env.ref('base.user_admin').company_ids = [Command.link(company.id)]
-        channel = self.env['sale.channel'].create({
-            'name': 'QA Revenue', 'code': 'revenue_test', 'company_id': company.id,
-        })
-        self.env['channel.shop.order']._import_page(channel, {'items': [snapshot()], 'has_more': False})
         self.browser_js('/odoo/shop-revenue', """
             const scope = document.querySelector('.mc-revenue');
+            if (document.querySelector('.o_main_navbar').innerText.includes('Kho hàng')) {
+                throw Error('Unexpected inventory menu for a service company');
+            }
             if (scope.scrollWidth > scope.clientWidth + 1) throw Error('Dashboard overflow');
-            const shop = Array.from(scope.querySelectorAll('article')).find(el => el.innerText.includes('QA Revenue'));
-            if (!shop || !shop.innerText.includes('1.100.000')) throw Error('Shop totals missing');
-            shop.querySelector('.mc-issue').click();
+            if (scope.innerText.includes('QA Refund') || scope.innerText.includes('Outside Revenue')) {
+                throw Error('Unselected company on revenue dashboard');
+            }
+            const total = scope.querySelector('.mc-summary strong').innerText;
+            if (!total.includes('1.100.000')) throw Error('Wrong revenue total: ' + total);
+            if (!scope.innerText.includes('QA Revenue')) throw Error('Shop name missing');
+            scope.querySelector('article .mc-issue').click();
             const observer = new MutationObserver(() => {
-                if (document.querySelector('.o_list_view')?.innerText.includes('PNR-1')) {
-                    observer.disconnect();
-                    console.log('test successful');
+                const rows = document.querySelectorAll('.o_list_view .o_data_row');
+                if (!rows.length) return;
+                observer.disconnect();
+                if (rows.length !== 1 || !rows[0].innerText.includes('PNR-1')) {
+                    throw Error('Wrong order in shop details');
                 }
+                console.log('test successful');
             });
             observer.observe(document.body, {childList: true, subtree: true});
-        """, ready="!!document.querySelector('.mc-revenue button.mc-details')", login='admin')
+        """, ready="!!document.querySelector('.mc-revenue button.mc-details')", login='admin',
+            cookies={'cids': str(self.first.company_id.id)})
+
+    def test_revenue_two_selected_companies(self):
+        self.browser_js('/odoo/shop-revenue', """
+            const scope = document.querySelector('.mc-revenue');
+            if (!document.querySelector('.o_main_navbar').innerText.includes('Kho hàng')) {
+                throw Error('Missing inventory menu for selected companies');
+            }
+            const shops = [...scope.querySelectorAll('article')];
+            if (!shops.some(shop => shop.innerText.includes('QA Revenue') && shop.innerText.includes('1.100.000'))
+                || !shops.some(shop => shop.innerText.includes('QA Refund') && shop.innerText.includes('850.000'))
+                || scope.innerText.includes('Outside Revenue')) {
+                throw Error('Incorrect shops or amounts for selected companies');
+            }
+            const total = scope.querySelector('.mc-summary strong').innerText;
+            if (!total.includes('1.950.000')) throw Error('Wrong combined revenue: ' + total);
+            scope.querySelector('.mc-details').click();
+            const observer = new MutationObserver(() => {
+                const rows = [...document.querySelectorAll('.o_list_view .o_data_row')];
+                if (!rows.length) return;
+                observer.disconnect();
+                if (rows.length !== 2 || !rows.some(row => row.innerText.includes('PNR-1'))
+                    || !rows.some(row => row.innerText.includes('PNR-2'))) {
+                    throw Error('Wrong orders in combined revenue details');
+                }
+                console.log('test successful');
+            });
+            observer.observe(document.body, {childList: true, subtree: true});
+        """, ready="!!document.querySelector('.mc-revenue button.mc-details')", login='admin',
+            cookies={'cids': f'{self.first.company_id.id}-{self.second.company_id.id}'})

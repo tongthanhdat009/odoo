@@ -154,8 +154,4 @@
         <field name="path">hub-operator</field>
         <field name="tag">multi_channel_base.hub_operator</field>
     </record>
-    <menuitem id="menu_hub_customer" name="Customer 360" parent="menu_channel_ops"
-              action="action_hub_customer" groups="sales_team.group_sale_manager" sequence="5"/>
-    <menuitem id="menu_hub_operator" name="AI Operator" parent="menu_channel_ops"
-              action="action_hub_operator" groups="sales_team.group_sale_manager" sequence="6"/>
 </odoo>

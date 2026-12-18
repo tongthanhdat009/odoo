@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_channel_ops" name="Vận hành kênh" sequence="29"
+              web_icon="multi_channel_base,static/description/icon.png">
+        <menuitem id="menu_shop_revenue" name="Doanh thu" action="action_shop_revenue"
+                  groups="sales_team.group_sale_manager" sequence="10"/>
+
+        <menuitem id="menu_channel_orders" name="Đơn hàng" sequence="20">
+            <menuitem id="menu_shop_orders" action="action_shop_orders"
+                      groups="sales_team.group_sale_manager" sequence="10"/>
+            <menuitem id="menu_hub_approvals" action="action_hub_approvals"
+                      groups="sales_team.group_sale_manager" sequence="20"/>
+            <menuitem id="menu_channel_ops_reconcile" action="action_channel_payment_reconcile" sequence="30"/>
+        </menuitem>
+
+        <menuitem id="menu_hub_customer" name="Khách hàng" action="action_hub_customer"
+                  groups="sales_team.group_sale_manager" sequence="30"/>
+
+        <menuitem id="menu_channel_stock" name="Kho hàng" sequence="40">
+            <menuitem id="menu_channel_product_map" action="action_channel_product_map" sequence="10"/>
+            <menuitem id="menu_channel_stock_check" action="action_channel_stock_check" sequence="20"/>
+        </menuitem>
+
+        <menuitem id="menu_channel_connections" name="Kết nối" sequence="50">
+            <menuitem id="menu_channel_hub" action="action_channel_hub"
+                      groups="sales_team.group_sale_manager" sequence="10"/>
+            <menuitem id="menu_channel_ops_overview" action="action_channel_ops_overview" sequence="20"/>
+            <menuitem id="menu_channel_ops_alerts" action="action_channel_sync_alert" sequence="30"/>
+            <menuitem id="menu_channel_ops_jobs" action="action_channel_sync_job" sequence="40"/>
+            <menuitem id="menu_channel_ops_logs" action="action_channel_order_log" sequence="50"/>
+            <menuitem id="menu_channel_ops_events" action="action_channel_webhook_event" sequence="60"/>
+            <menuitem id="menu_channel_ops_audit" action="action_channel_api_audit" sequence="70"/>
+        </menuitem>
+
+        <menuitem id="menu_hub_operator" action="action_hub_operator"
+                  groups="sales_team.group_sale_manager" sequence="60"/>
+
+        <menuitem id="menu_channel_config" name="Cấu hình" sequence="70">
+            <menuitem id="menu_sale_channel" action="action_sale_channel" sequence="10"/>
+            <menuitem id="menu_channel_map_import" action="action_channel_map_import" sequence="20"/>
+        </menuitem>
+    </menuitem>
+</odoo>

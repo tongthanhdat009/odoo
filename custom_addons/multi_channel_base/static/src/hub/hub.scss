@@ -1,3 +1,16 @@
+.mc-company-scope {
+    color: #526763;
+    margin-top: 5px;
+    overflow-wrap: anywhere;
+}
+.mc-empty-channels {
+    margin: 48px auto;
+    max-width: 490px;
+    text-align: center;
+    h2 { font-size: 20px; margin: 0 0 12px; }
+    p { color: #526763; }
+}
+
 .o_action.mc-hub {
     overflow: auto;
     background: #f3f6f6;
@@ -17,7 +30,7 @@
         gap: 12px;
     }
     header, .mc-title { flex-wrap: wrap; }
-    header span, article p, dt { color: #576c71; }
+    article p, dt { color: #576c71; }
     h1, h2 { color: inherit; font-weight: 650; letter-spacing: -0.025em; }
     h1 { font-size: clamp(24px, 2vw, 32px); }
     h2 { margin: 0; font-size: 21px; overflow-wrap: anywhere; }
@@ -75,6 +88,18 @@
     footer { margin-top: auto; padding-top: 18px; }
     .mc-scan { background: #f3f6f6; padding: 10px; margin-bottom: 12px; border-radius: 8px; }
     form label { display: block; width: 100%; }
+    @media (min-width: 900px) {
+        .mc-single-channel article {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            column-gap: 36px;
+            .mc-title, p, footer { grid-column: 1 / -1; }
+            dl { margin: 0; border-bottom: 0; }
+            .mc-links { border-top: 1px solid #e3ebea; padding-top: 8px; }
+            footer { border-top: 1px solid #e3ebea; margin-top: 12px; }
+            form { max-width: 440px; }
+        }
+    }
     @media (max-width: 700px) {
         section { grid-template-columns: minmax(0, 1fr); }
         .mc-summary { grid-template-columns: 1fr 1fr; font-size: 13px; padding: 18px; }

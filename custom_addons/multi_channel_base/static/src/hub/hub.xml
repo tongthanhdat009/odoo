@@ -1,19 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <templates xml:space="preserve">
+    <t t-name="multi_channel_base.CompanyScope">
+        <div class="mc-company-scope" aria-label="Công ty đang chọn">
+            <i class="fa fa-building-o me-1" aria-hidden="true"/>
+            <t t-foreach="companies" t-as="company" t-key="company.id">
+                <t t-if="!company_first"> · </t><t t-esc="company.name"/>
+            </t>
+        </div>
+    </t>
+
+    <t t-name="multi_channel_base.EmptyChannels">
+        <div class="mc-empty-channels" role="status">
+            <h2 t-esc="message"/>
+            <p>Dùng bộ chọn công ty ở góc phải để xem một kênh hoặc đánh dấu nhiều công ty để xem tổng hợp.</p>
+            <button class="btn btn-secondary" t-on-click="() => this.action.doAction('multi_channel_base.action_sale_channel')">
+                Xem cấu hình kênh
+            </button>
+        </div>
+    </t>
+
     <t t-name="multi_channel_base.IntegrationCenter">
         <div class="o_action mc-hub" t-if="state.data">
             <div class="mc-hub-wrap">
                 <header>
                     <div>
                         <h1>Trung tâm kết nối</h1>
-                        <span>Cập nhật lúc <t t-esc="time(state.data.now)"/> · Ngày bán theo giờ Việt Nam</span>
+                        <t t-call="multi_channel_base.CompanyScope"/>
                     </div>
                     <div class="d-flex flex-wrap gap-2">
-                        <select t-if="multiple" aria-label="Phạm vi công ty" class="form-select w-auto"
-                                t-att-disabled="state.busy" t-on-change="ev => this.load(ev.target.value === 'all')">
-                            <option value="all">Tất cả công ty được phép</option>
-                            <option value="active">Công ty đang chọn</option>
-                        </select>
                         <button class="btn btn-secondary" t-att-disabled="state.busy" t-on-click="() => this.load()">
                             <i class="fa fa-refresh me-2" t-att-class="{'fa-spin':state.busy}"/>Làm mới
                         </button>
@@ -28,15 +42,19 @@
                     <div>Lỗi đơn và tác vụ<strong t-esc="totals.errors"/></div>
                     <div>Chờ đối soát<strong t-esc="totals.reconcile"/></div>
                 </div>
-                <p t-else="" class="alert alert-info">Chưa có kênh bán trong các công ty đang chọn.</p>
-                <p t-if="multiple and state.all" class="text-muted">Khi mở chi tiết một kênh, Odoo sẽ chọn thêm công ty tương ứng.</p>
-                <section>
+                <t t-else="" t-call="multi_channel_base.EmptyChannels">
+                    <t t-set="message" t-value="'Công ty đang chọn chưa có kênh bán'"/>
+                </t>
+                <section t-if="state.data.channels.length" t-att-class="{'mc-single-channel': state.data.channels.length === 1}">
                     <article t-foreach="state.data.channels" t-as="shop" t-key="shop.id">
                         <div class="mc-title">
                             <h2 t-esc="shop.name"/>
                             <span t-attf-class="mc-badge mc-{{shop.state}}" t-esc="labels[shop.state]"/>
                         </div>
-                        <p t-esc="shop.message" role="status"/>
+                        <p role="status">
+                            <b t-if="companies.length > 1 and shop.company !== shop.name"><t t-esc="shop.company"/> · </b>
+                            <t t-esc="shop.message"/>
+                        </p>
                         <dl>
                             <div><dt>Báo cáo hoàn tất</dt><dd t-esc="time(shop.last)"/></div>
                             <div><dt>API gần nhất</dt><dd t-esc="time(shop.api_at)"/></div>
@@ -82,6 +100,7 @@
                         </footer>
                     </article>
                 </section>
+                <p t-if="state.data.channels.length" class="text-muted mt-3">Cập nhật lúc <t t-esc="time(state.data.now)"/> · Ngày bán theo giờ Việt Nam</p>
             </div>
         </div>
     </t>

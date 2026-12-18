@@ -32,17 +32,12 @@ class IntegrationCenter extends Component {
         this.orm = useService("orm");
         this.action = useService("action");
         this.notify = useService("notification");
-        this.multiple = user.allowedCompanies.length > user.activeCompanies.length;
+        this.companies = user.activeCompanies;
         this.labels = states;
         this.scans = scans;
         this.lists = lists;
-        this.state = useState({ data: null, all: true, busy: false, range: null });
+        this.state = useState({ data: null, busy: false, range: null });
         onWillStart(() => this.load());
-    }
-
-    context(all = this.state.all) {
-        const companies = all ? user.allowedCompanies : user.activeCompanies;
-        return { allowed_company_ids: companies.map((company) => company.id) };
     }
 
     get totals() {
@@ -55,13 +50,11 @@ class IntegrationCenter extends Component {
         };
     }
 
-    async load(all = this.state.all) {
+    async load() {
         if (this.state.busy) return;
         this.state.busy = true;
         try {
-            const context = this.context(all);
-            this.state.data = await this.orm.call("sale.channel", "hub_overview", [], { context });
-            this.state.all = all;
+            this.state.data = await this.orm.call("sale.channel", "hub_overview", []);
             this.state.range = null;
         } finally {
             this.state.busy = false;
@@ -76,7 +69,7 @@ class IntegrationCenter extends Component {
         if (this.state.busy) return;
         this.state.busy = true;
         try {
-            const result = await this.orm.call("sale.channel", method, [[shop.id], ...args], { context: this.context() });
+            const result = await this.orm.call("sale.channel", method, [[shop.id], ...args]);
             const message = result.message || "Đã lên lịch đọc lại báo cáo của shop.";
             this.notify.add(message, { title: shop.name, type: result.ok === false ? "warning" : "success" });
         } finally {
@@ -85,11 +78,7 @@ class IntegrationCenter extends Component {
         await this.load();
     }
 
-    async open(shop, key) {
-        const active = user.activeCompanies.map((company) => company.id);
-        if (!active.includes(shop.company_id)) {
-            await user.activateCompanies([...active, shop.company_id], { includeChildCompanies: false, reload: false });
-        }
+    open(shop, key) {
         if (key === "check") {
             return this.action.doAction("multi_channel_base.action_channel_stock_check", {
                 additionalContext: { default_channel_id: shop.id },

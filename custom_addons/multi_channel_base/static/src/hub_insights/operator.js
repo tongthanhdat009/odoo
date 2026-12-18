@@ -1,5 +1,6 @@
 import { Component, onWillStart, useState } from "@odoo/owl";
 import { registry } from "@web/core/registry";
+import { user } from "@web/core/user";
 import { useService } from "@web/core/utils/hooks";
 
 const vnd = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
@@ -11,6 +12,7 @@ class HubOperator extends Component {
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
+        this.companies = user.activeCompanies;
         this.state = useState({
             topic: "sales", days: 30, busy: false, data: null, asked: false,
             channel: "", question: "", hint: "",

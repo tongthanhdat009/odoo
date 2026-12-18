@@ -17,3 +17,4 @@ from . import shop_report
 from . import channel_hub
 from . import hub_customer
 from . import hub_operator
+from . import channel_menu

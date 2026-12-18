@@ -7,7 +7,7 @@ from odoo import Command, fields
 from odoo.exceptions import AccessError, UserError
 from odoo.tests.common import HttpCase, TransactionCase, new_test_user, tagged
 
-from .test_shop_report import snapshot
+from .test_shop_report import create_admin_channel, snapshot
 
 
 class TestChannelHub(TransactionCase):
@@ -179,6 +179,32 @@ class TestChannelHub(TransactionCase):
 
 @tagged('post_install', '-at_install')
 class TestHubBrowser(HttpCase):
+    def test_channel_app_follows_selected_companies(self):
+        stock_shop = create_admin_channel(self.env, 'with_stock', 'Physical goods')
+        service = create_admin_channel(self.env, 'no_stock', 'Service only')
+        service.scope_stock = False
+        menu = self.env['ir.ui.menu'].with_user(self.env.ref('base.user_admin'))
+        app = self.env.ref('multi_channel_base.menu_channel_ops').id
+        stock = self.env.ref('multi_channel_base.menu_channel_stock').id
+        for companies, has_stock in [
+            (service.company_id, False),
+            (service.company_id | stock_shop.company_id, True),
+            (service.company_id, False),
+        ]:
+            menus = menu.with_context(allowed_company_ids=companies.ids).load_web_menus(False)
+            self.assertIn(app, menus['root']['children'])
+            self.assertEqual(menus[app]['actionPath'], 'shop-revenue')
+            self.assertEqual(stock in menus[app]['children'], has_stock)
+            self.assertEqual(stock in menus, has_stock)
+
+        staff = new_test_user(self.env, login='channel_staff', groups='sales_team.group_sale_salesman')
+        menus = menu.with_user(staff).load_web_menus(False)
+        self.assertIn(app, menus['root']['children'])
+        self.assertIn(self.env.ref('multi_channel_base.menu_channel_ops_jobs').id, menus)
+        for key in ('menu_shop_revenue', 'menu_shop_orders', 'menu_channel_hub', 'menu_hub_approvals',
+                    'menu_hub_customer', 'menu_hub_operator'):
+            self.assertNotIn(self.env.ref('multi_channel_base.' + key).id, menus)
+
     def test_operator_browser(self):
         company = self.env['res.company'].create({'name': 'Operator QA', 'currency_id': self.env.ref('base.VND').id})
         admin = self.env.ref('base.user_admin')
@@ -225,26 +251,34 @@ class TestHubBrowser(HttpCase):
         """, ready="!!document.querySelector('.o_list_view')", login='admin')
 
     def test_hub_browser(self):
-        company = self.env['res.company'].create({'name': 'Test Branch', 'currency_id': self.env.ref('base.VND').id})
-        self.env.ref('base.user_admin').company_ids = [Command.link(company.id)]
-        channel = self.env['sale.channel'].create({
-            'code': 'browserhub', 'name': 'Test Branch QA', 'company_id': company.id,
-        })
-        self.env['channel.api.audit'].create({
-            'channel_id': channel.id, 'channel_code': channel.code, 'operation': 'stock', 'ref': 'HUB-SKU',
-        })
+        first = create_admin_channel(self.env, 'browserhub_first', 'First Branch QA')
+        second = create_admin_channel(self.env, 'browserhub', 'Test Branch QA')
+        outside = create_admin_channel(self.env, 'browserhub_outside', 'Outside Branch QA')
+        self.env['channel.api.audit'].create([
+            {'channel_id': channel.id, 'channel_code': channel.code, 'operation': 'stock', 'ref': ref}
+            for channel, ref in [(first, 'FIRST-SKU'), (second, 'HUB-SKU'), (outside, 'OUTSIDE-SKU')]
+        ])
         self.browser_js('/odoo/integration-center', """
             const scope = document.querySelector('.mc-hub');
             if (getComputedStyle(scope.querySelector('section')).display !== 'grid') throw Error('Missing hub styles');
             if (scope.scrollWidth > scope.clientWidth + 1) throw Error('Hub overflow');
-            const shop = [...scope.querySelectorAll('article')].find(el => el.innerText.includes('Test Branch QA'));
+            const shops = [...scope.querySelectorAll('article')];
+            if (shops.length !== 2 || !shops.some(el => el.innerText.includes('First Branch QA'))
+                || scope.innerText.includes('Outside Branch QA')) {
+                throw Error('Wrong companies in integration center');
+            }
+            const shop = shops.find(el => el.innerText.includes('Test Branch QA'));
             if (!shop) throw Error('Missing channel');
             shop.querySelector('.mc-audit').click();
             const observer = new MutationObserver(() => {
-                if (document.querySelector('.o_list_view')?.innerText.includes('HUB-SKU')) {
-                    observer.disconnect();
-                    console.log('test successful');
+                const rows = document.querySelectorAll('.o_list_view .o_data_row');
+                if (!rows.length) return;
+                observer.disconnect();
+                if (rows.length !== 1 || !rows[0].innerText.includes('HUB-SKU')) {
+                    throw Error('Audit must only show the selected branch');
                 }
+                console.log('test successful');
             });
             observer.observe(document.body, {childList: true, subtree: true});
-        """, ready="!!document.querySelector('.mc-hub .mc-audit')", login='admin')
+        """, ready="!!document.querySelector('.mc-hub .mc-audit')", login='admin',
+            cookies={'cids': f'{first.company_id.id}-{second.company_id.id}'})

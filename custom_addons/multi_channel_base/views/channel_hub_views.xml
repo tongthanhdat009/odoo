@@ -17,22 +17,27 @@
         <field name="path">integration-center</field>
         <field name="tag">multi_channel_base.hub</field>
     </record>
-    <menuitem id="menu_channel_hub" name="Trung tâm kết nối" parent="menu_channel_ops"
-              action="action_channel_hub" groups="sales_team.group_sale_manager" sequence="0"/>
 
     <record id="view_hub_map_list" model="ir.ui.view">
         <field name="name">channel.product.map.hub</field>
         <field name="model">channel.product.map</field>
         <field name="arch" type="xml">
             <list create="0" edit="0" delete="0" default_order="last_shop_check asc">
-                <field name="channel_id"/>
-                <field name="external_sku"/>
-                <field name="product_id"/>
+                <field name="channel_id" string="Kênh"/>
+                <field name="external_sku" string="SKU tại shop"/>
+                <field name="product_id" string="Sản phẩm Odoo"/>
                 <field name="last_shop_check"/>
-                <field name="stock_verified" groups="base.group_system"/>
-                <field name="verified_qty" groups="base.group_system"/>
+                <field name="stock_verified" string="Đã xác minh tồn kho" groups="base.group_system"/>
+                <field name="verified_qty" string="Số lượng đã xác minh" groups="base.group_system"/>
             </list>
         </field>
+    </record>
+    <record id="action_channel_product_map" model="ir.actions.act_window">
+        <field name="name">Liên kết SKU</field>
+        <field name="res_model">channel.product.map</field>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="view_hub_map_list"/>
+        <field name="domain">[('channel_id.scope_stock', '=', True)]</field>
     </record>
 
     <record id="view_hub_approvals" model="ir.ui.view">
@@ -60,6 +65,4 @@
         <field name="view_id" ref="view_hub_approvals"/>
         <field name="domain">[('kind', '=', 'approval'), ('target_model', '=', 'sale.order')]</field>
     </record>
-    <menuitem id="menu_hub_approvals" name="Duyệt đơn từ kênh" parent="menu_channel_ops"
-              action="action_hub_approvals" groups="sales_team.group_sale_manager" sequence="5"/>
 </odoo>

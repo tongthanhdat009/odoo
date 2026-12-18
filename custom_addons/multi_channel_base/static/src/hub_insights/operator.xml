@@ -4,16 +4,19 @@
         <div class="o_action overflow-auto" t-att-aria-busy="state.busy">
             <main class="container py-4">
                 <div class="d-flex flex-wrap gap-3 align-items-center mb-4">
-                    <h1 class="mb-0 me-auto">AI Operator</h1>
+                    <div class="me-auto">
+                        <h1 class="mb-0">AI Operator</h1>
+                        <t t-call="multi_channel_base.CompanyScope"/>
+                    </div>
                     <select class="form-select w-auto" aria-label="Câu hỏi" t-att-disabled="state.busy"
                             t-on-change="ev => this.load(ev.target.value)">
                         <option value="sales" t-att-selected="state.topic === 'sales'">Thực thu thay đổi thế nào?</option>
                         <option value="issues" t-att-selected="state.topic === 'issues'">Kênh nào đang có lỗi?</option>
                         <option value="stock" t-att-selected="state.topic === 'stock'">Kênh nào lệch tồn kho?</option>
                     </select>
-                    <select class="form-select w-auto" aria-label="Kênh" t-att-disabled="state.busy"
+                    <select t-if="state.data.channels.length > 1" class="form-select w-auto" aria-label="Kênh" t-att-disabled="state.busy"
                             t-on-change="ev => this.load(state.topic, state.days, false, ev.target.value)">
-                        <option value="" t-att-selected="!state.channel">Tất cả kênh</option>
+                        <option value="" t-att-selected="!state.channel">Tất cả kênh đang xem</option>
                         <option t-foreach="state.data.channels" t-as="ch" t-key="ch.code"
                                 t-att-value="ch.code" t-att-selected="state.channel === ch.code" t-esc="ch.name"/>
                     </select>
@@ -26,14 +29,17 @@
                     <button class="btn btn-secondary" t-on-click="() => this.load()" t-att-disabled="state.busy"
                             title="Tải lại" aria-label="Tải lại"><i class="fa fa-refresh"/></button>
                 </div>
-                <form class="input-group mb-3" t-on-submit.prevent="ask">
+                <t t-if="!state.data.channels.length" t-call="multi_channel_base.EmptyChannels">
+                    <t t-set="message" t-value="'Chưa có kênh dùng VND để phân tích'"/>
+                </t>
+                <form t-else="" class="input-group mb-3" t-on-submit.prevent="ask">
                     <input type="text" class="form-control" aria-label="Hỏi về kênh bán" required="required" maxlength="240"
-                           placeholder="Hôm nay WibuStore thực thu bao nhiêu?" t-model="state.question"/>
+                           placeholder="Hôm nay thực thu bao nhiêu?" t-model="state.question"/>
                     <button class="btn btn-primary" type="submit" t-att-disabled="state.busy">Hỏi trợ lý</button>
                 </form>
                 <p t-if="state.hint" class="alert alert-info" role="status" t-esc="state.hint"/>
-                <section class="p-4 bg-view rounded border mb-4" aria-live="polite">
-                    <h2 class="h5 text-muted">Số liệu Odoo · Công ty đang chọn</h2>
+                <section t-if="state.data.channels.length" class="p-4 bg-view rounded border mb-4" aria-live="polite">
+                    <h2 class="h5 text-muted">Số liệu Odoo</h2>
                     <p class="fs-4 mb-2" t-esc="state.data.summary"/>
                     <p t-if="state.topic !== 'stock' and state.data.stale" class="text-warning">
                         <t t-esc="state.data.stale"/> kênh chưa đồng bộ đủ dữ liệu hoặc đã quá 20 phút.

@@ -120,9 +120,9 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <button name="action_confirm" string="Confirm" type="object"
+                    <button name="action_confirm" string="Xác nhận" type="object"
                         invisible="state == 'confirmed'"/>
-                    <button name="action_reset" string="Reset to Pending" type="object"
+                    <button name="action_reset" string="Chuyển về chờ đối soát" type="object"
                         invisible="state == 'pending'"/>
                 </header>
                 <sheet>
@@ -168,9 +168,9 @@
         <field name="model">channel.sync.job</field>
         <field name="arch" type="xml">
             <search>
-                <filter name="dead" string="Dead letter" domain="[('state', '=', 'dead')]"/>
-                <filter name="error" string="Errors" domain="[('state', '=', 'error')]"/>
-                <filter name="pending" string="Pending" domain="[('state', '=', 'pending')]"/>
+                <filter name="dead" string="Đã dừng thử lại" domain="[('state', '=', 'dead')]"/>
+                <filter name="error" string="Có lỗi" domain="[('state', '=', 'error')]"/>
+                <filter name="pending" string="Đang chờ" domain="[('state', '=', 'pending')]"/>
                 <field name="channel_id"/>
                 <field name="operation"/>
                 <field name="state"/>
@@ -178,34 +178,35 @@
         </field>
     </record>
     <record id="action_channel_sync_job" model="ir.actions.act_window">
-        <field name="name">Sync Jobs</field>
+        <field name="name">Tác vụ đồng bộ</field>
         <field name="res_model">channel.sync.job</field>
         <field name="view_mode">list,graph,form</field>
         <field name="search_view_id" ref="view_channel_job_dead_search"/>
     </record>
     <record id="action_channel_payment_reconcile" model="ir.actions.act_window">
-        <field name="name">Payment Reconciliation</field>
+        <field name="name">Đối soát thanh toán</field>
         <field name="res_model">channel.payment.reconcile</field>
         <field name="view_mode">list,form</field>
     </record>
     <record id="action_channel_webhook_event" model="ir.actions.act_window">
-        <field name="name">Webhook Outbox</field>
+        <field name="name">Hàng đợi webhook</field>
         <field name="res_model">channel.webhook.event</field>
         <field name="view_mode">list,form</field>
     </record>
     <record id="action_channel_order_log" model="ir.actions.act_window">
-        <field name="name">Push Logs</field>
+        <field name="name">Nhật ký nhận đơn</field>
         <field name="res_model">channel.order.log</field>
         <field name="view_mode">list</field>
     </record>
     <record id="action_channel_sync_alert" model="ir.actions.act_window">
-        <field name="name">Sync Alerts</field>
+        <field name="name">Cảnh báo đồng bộ</field>
         <field name="res_model">channel.sync.alert</field>
         <field name="view_mode">list</field>
     </record>
     <record id="action_channel_api_audit" model="ir.actions.act_window">
-        <field name="name">API Audit</field>
+        <field name="name">Lịch sử API</field>
         <field name="res_model">channel.api.audit</field>
+        <field name="domain">[('channel_id.company_id', 'in', allowed_company_ids)]</field>
         <field name="view_mode">list</field>
     </record>
     <record id="view_channel_stock_check_form" model="ir.ui.view">
@@ -214,19 +215,19 @@
         <field name="arch" type="xml">
             <form>
                 <group>
-                    <field name="channel_id"/>
-                    <field name="sku"/>
-                    <field name="shop_qty"/>
+                    <field name="channel_id" string="Kênh"/>
+                    <field name="sku" string="SKU tại shop"/>
+                    <field name="shop_qty" string="Tồn khả dụng tại shop"/>
                 </group>
                 <footer>
-                    <button name="action_compare" type="object" string="Compare" class="btn-primary"/>
-                    <button special="cancel" string="Cancel"/>
+                    <button name="action_compare" type="object" string="So sánh" class="btn-primary"/>
+                    <button special="cancel" string="Hủy"/>
                 </footer>
             </form>
         </field>
     </record>
     <record id="action_channel_stock_check" model="ir.actions.act_window">
-        <field name="name">Compare Stock</field>
+        <field name="name">So sánh tồn kho</field>
         <field name="res_model">channel.stock.check</field>
         <field name="view_mode">form</field>
         <field name="target">new</field>
@@ -243,22 +244,22 @@
                         <field name="company_id" class="text-muted mb-2"/>
                         <button type="object" name="action_open_issues" context="{'metric': 'order_error_count'}"
                                 class="btn btn-link d-flex justify-content-between">
-                            Failed orders <field name="order_error_count" decoration-danger="order_error_count &gt; 0"/>
+                            Lỗi nhận đơn <field name="order_error_count" decoration-danger="order_error_count &gt; 0"/>
                         </button>
                         <button type="object" name="action_open_issues" context="{'metric': 'job_error_count'}"
                                 class="btn btn-link d-flex justify-content-between">
-                            Failed jobs <field name="job_error_count" decoration-danger="job_error_count &gt; 0"/>
+                            Tác vụ lỗi <field name="job_error_count" decoration-danger="job_error_count &gt; 0"/>
                         </button>
                         <button type="object" name="action_open_issues" context="{'metric': 'stock_mismatch_count'}"
                                 class="btn btn-link d-flex justify-content-between" invisible="not scope_stock">
-                            Stock mismatches <field name="stock_mismatch_count" decoration-danger="stock_mismatch_count &gt; 0"/>
+                            Lệch tồn kho <field name="stock_mismatch_count" decoration-danger="stock_mismatch_count &gt; 0"/>
                         </button>
                         <button type="object" name="action_open_issues" context="{'metric': 'reconcile_count'}"
                                 class="btn btn-link d-flex justify-content-between">
-                            Unconfirmed payments <field name="reconcile_count"/>
+                            Chờ đối soát <field name="reconcile_count"/>
                         </button>
                         <footer invisible="not scope_stock">
-                            <button name="%(action_channel_stock_check)d" type="action" string="Compare Stock"
+                            <button name="%(action_channel_stock_check)d" type="action" string="So sánh tồn kho"
                                     context="{'default_channel_id': id}" class="btn btn-secondary"/>
                         </footer>
                     </t>
@@ -267,17 +268,9 @@
         </field>
     </record>
     <record id="action_channel_ops_overview" model="ir.actions.act_window">
-        <field name="name">Channel Overview</field>
+        <field name="name">Sự cố theo kênh</field>
         <field name="res_model">sale.channel</field>
         <field name="view_mode">kanban</field>
         <field name="view_id" ref="view_channel_ops_overview"/>
     </record>
-    <menuitem id="menu_channel_ops" name="Channel Ops" parent="sale.sale_menu_root" sequence="102"/>
-    <menuitem id="menu_channel_ops_overview" name="Overview" parent="menu_channel_ops" action="action_channel_ops_overview" sequence="1"/>
-    <menuitem id="menu_channel_ops_jobs" name="Sync Jobs" parent="menu_channel_ops" action="action_channel_sync_job"/>
-    <menuitem id="menu_channel_ops_logs" name="Push Logs" parent="menu_channel_ops" action="action_channel_order_log"/>
-    <menuitem id="menu_channel_ops_alerts" name="Sync Alerts" parent="menu_channel_ops" action="action_channel_sync_alert"/>
-    <menuitem id="menu_channel_ops_audit" name="API Audit" parent="menu_channel_ops" action="action_channel_api_audit"/>
-    <menuitem id="menu_channel_ops_reconcile" name="Reconciliation" parent="menu_channel_ops" action="action_channel_payment_reconcile"/>
-    <menuitem id="menu_channel_ops_events" name="Webhook Outbox" parent="menu_channel_ops" action="action_channel_webhook_event"/>
 </odoo>

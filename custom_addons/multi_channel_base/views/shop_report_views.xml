@@ -7,7 +7,7 @@
             <list create="0" edit="0" delete="0">
                 <field name="ordered_at"/>
                 <field name="channel_id"/>
-                <field name="external_id"/>
+                <field name="external_id" class="text-wrap text-break"/>
                 <field name="status" widget="badge" decoration-success="status == 'paid'" decoration-warning="status == 'partial_refund'"/>
                 <field name="payment_method" optional="hide"/>
                 <field name="transaction_id" optional="hide"/>
@@ -18,14 +18,14 @@
                 <field name="paid" sum="Đã thu"/>
                 <field name="refunded" sum="Đã hoàn"/>
                 <field name="net" sum="Thực thu"/>
-                <field name="invoiced" sum="Hóa đơn" optional="show"/>
+                <field name="invoiced" sum="Hóa đơn" optional="hide"/>
                 <field name="match_state" widget="badge" decoration-success="match_state == 'matched'"
                        decoration-danger="match_state == 'mismatch'" decoration-warning="match_state == 'missing'"/>
                 <field name="transaction_state" widget="badge"
                        decoration-success="transaction_state in ('matched', 'confirmed')"
                        decoration-danger="transaction_state in ('mismatch', 'duplicate')"
                        decoration-warning="transaction_state in ('no_ref', 'missing', 'pending', 'unchecked')"/>
-                <field name="sale_order_id" optional="show"/>
+                <field name="sale_order_id" optional="hide"/>
             </list>
         </field>
     </record>
@@ -78,13 +78,33 @@
                 <field name="transaction_id"/>
                 <field name="payment_method"/>
                 <field name="channel_id"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="status"/>
                 <field name="transaction_state"/>
                 <field name="match_state"/>
-                <filter name="group_channel" string="Kênh" context="{'group_by': 'channel_id'}"/>
-                <filter name="group_method" string="Thanh toán" context="{'group_by': 'payment_method'}"/>
-                <filter name="group_transaction" string="Giao dịch" context="{'group_by': 'transaction_state'}"/>
+                <filter name="need_review" string="Thiếu hoặc lệch chứng từ" domain="[('match_state', 'in', ['missing', 'mismatch'])]"/>
+                <filter name="has_refund" string="Có hoàn tiền" domain="[('refunded', '&gt;', 0)]"/>
+                <filter name="cancelled" string="Đã hủy" domain="[('status', '=', 'cancelled')]"/>
+                <separator/>
+                <filter name="order_period" string="Ngày đặt" date="ordered_at"/>
+                <group>
+                    <filter name="group_company" string="Công ty" context="{'group_by': 'company_id'}" groups="base.group_multi_company"/>
+                    <filter name="group_channel" string="Kênh" context="{'group_by': 'channel_id'}"/>
+                    <filter name="group_method" string="Thanh toán" context="{'group_by': 'payment_method'}"/>
+                    <filter name="group_transaction" string="Giao dịch" context="{'group_by': 'transaction_state'}"/>
+                </group>
             </search>
         </field>
+    </record>
+    <record id="action_shop_orders" model="ir.actions.act_window">
+        <field name="name">Đơn hàng từ shop</field>
+        <field name="path">shop-orders</field>
+        <field name="res_model">channel.shop.order</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_shop_revenue_search"/>
+        <field name="view_ids" eval="[(5, 0, 0),
+            (0, 0, {'view_mode': 'list', 'view_id': ref('view_shop_revenue_list')}),
+            (0, 0, {'view_mode': 'form', 'view_id': ref('view_shop_revenue_form')})]"/>
     </record>
     <record id="action_shop_revenue_pdf" model="ir.actions.report">
         <field name="name">Doanh thu đa kênh</field>
@@ -118,6 +138,4 @@
         <field name="path">shop-revenue</field>
         <field name="tag">multi_channel_base.revenue</field>
     </record>
-    <menuitem id="menu_shop_revenue" name="Doanh thu đa kênh" parent="menu_channel_ops"
-              action="action_shop_revenue" groups="sales_team.group_sale_manager" sequence="2"/>
 </odoo>

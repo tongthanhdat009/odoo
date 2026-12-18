@@ -259,6 +259,7 @@ class ShopOrder(models.Model):
         for channel in channels:
             row = {
                 'id': channel.id, 'name': channel.name, 'code': channel.code, 'company_id': channel.company_id.id,
+                'company': channel.company_id.name,
                 'error': channel.report_error, 'last': fields.Datetime.to_string(channel.report_last_success),
                 'in_progress': bool(channel.sudo().report_cursor),
                 'stale': not channel.report_last_success or channel.report_last_success < now - timedelta(minutes=20),
